@@ -62,9 +62,10 @@ All runs use the CPU workload. `N_SYSTEM_PROMPTS` in 4, 16, 64, 128, `TURNS=3`, 
 1. **G0. Smoke test and calibration** (round-robin only, 2 replicas). Smoke test done (`gpu-smoke`). Calibration sweeps `SESSION_RATE` with `N_SYSTEM_PROMPTS=4` to find where latency starts climbing, as `calib8-*` did on CPU. The rate for G1 and G2 sits at the same relative position (just below the knee). Prefix `gpucalib`.
 2. **G1. Two replicas, capped cache.** 4 prompt counts × 3 policies × 3 repeats = 36 runs. Prefix `gpu2r`. This is the direct counterpart to the CPU `final` dataset.
 3. **G2. Four replicas, capped cache.** Same 36 runs with `parallelism: 4`. Prefix `gpu4r`. Round-robin duplicates each prompt 4 ways instead of 2, so this tests the untested "more than 2 replicas" case.
-4. **Optional G3.** If time allows, `MAX_TOKENS=128` at N=64 and 128 for realism, since GPU decoding is fast enough that long replies don't swamp prefill.
+4. **G4. Router table sized to the cache.** `CHUNKS_PER_BACKEND=2500` instead of 1300, so the router remembers about as many tokens as each vLLM cache holds (see "Router table size" above). 2 replicas, N=64 and 128 (where the table runs out first), 3 policies × 3 repeats = 18 runs, in one session of its own. Prefix `gpu2r-t2500`. Round-robin doesn't use the table, so its runs here also show how much results vary between sessions, compared with G1. Reported as a separate, labeled experiment, next to G1, never merged with it. Decided on 2026-12-09, before any GPU results.
+5. **Optional G3. Longer replies.** If time allows, `MAX_TOKENS=128` at N=128, 3 policies × 2 repeats = 6 runs, prefix `gpu2r-tok128`, as a realism check on the 8-token replies everywhere else. Decided on 2026-12-09, before any GPU results.
 
-**Budget.** About 4–5 minutes per run including warmup and the pause, so about 3 hours per 36-run block. G1 is about 6 GPU-hours (2 GPUs), G2 about 12 (4 GPUs), calibration about 2. Roughly 20–25 GPU-hours in total. Getting GPUs scheduled took 10–20 minutes per session on 2026-12-08.
+**Budget.** About 4–5 minutes per run including warmup and the pause, so about 3 hours per 36-run block. G1 is about 6 GPU-hours (2 GPUs), G2 about 12 (4 GPUs), G4 about 3, G3 about 1, calibration about 1. Roughly 25 GPU-hours in total. Getting GPUs scheduled took 10–20 minutes per session on 2026-12-08.
 
 ## How a session runs
 

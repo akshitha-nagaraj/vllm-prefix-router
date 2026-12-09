@@ -4,6 +4,7 @@
 #
 #   ./gpu/start-session.sh <runs file> <replicas>
 #   ./gpu/start-session.sh gpu/runs/gpucalib.txt 2
+#   CHUNKS_PER_BACKEND=2500 ./gpu/start-session.sh gpu/runs/gpu2r-t2500.txt 2   # G4
 #
 # Creates the vLLM Job (<replicas> GPUs), the three routers, the results volume
 # and the sweep Job. Later, ./gpu/fetch-results.sh copies the results back.
@@ -33,7 +34,10 @@ kubectl create configmap sweep-scripts --from-file=gpu/scripts/sweep.sh \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl create configmap sweep-runs --from-file=gpu/runs/ --dry-run=client -o yaml | kubectl apply -f -
 
-kubectl apply -f vllm-service.yaml -f gpu/routers.yaml -f gpu/results-pvc.yaml
+# CHUNKS_PER_BACKEND overrides the routers' table size (experiment G4); default 1300.
+chunks=${CHUNKS_PER_BACKEND:-1300}
+kubectl apply -f vllm-service.yaml -f gpu/results-pvc.yaml
+sed "/name: CHUNKS_PER_BACKEND/{n;s/value: \"[0-9]*\"/value: \"$chunks\"/;}" gpu/routers.yaml | kubectl apply -f -
 sed -e "s/^\(  parallelism:\) [0-9]*/\1 $replicas/" -e "s/^\(  completions:\) [0-9]*/\1 $replicas/" \
   gpu/vllm-job.yaml | kubectl create -f -
 sed -e "s|RUNS_FILE|$(basename "$runs")|" -e "s|REPLICAS_COUNT|$replicas|" \

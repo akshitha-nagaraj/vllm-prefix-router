@@ -40,7 +40,8 @@ spec:
                     values: [unl]
       containers:
         - name: router
-          image: ROUTER_IMAGE
+          # Tag 57ec036 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:57ec036@sha256:a417a7173902ad738f3d269e11330c2325432fcee292dc19e9025df4480f00db
           imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
           env:
             - name: POLICY
@@ -101,7 +102,8 @@ spec:
                     values: [unl]
       containers:
         - name: router
-          image: ROUTER_IMAGE
+          # Tag 57ec036 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:57ec036@sha256:a417a7173902ad738f3d269e11330c2325432fcee292dc19e9025df4480f00db
           imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
           env:
             - name: POLICY
@@ -162,7 +164,8 @@ spec:
                     values: [unl]
       containers:
         - name: router
-          image: ROUTER_IMAGE
+          # Tag 57ec036 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:57ec036@sha256:a417a7173902ad738f3d269e11330c2325432fcee292dc19e9025df4480f00db
           imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
           env:
             - name: POLICY
