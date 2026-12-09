@@ -73,8 +73,8 @@ kubectl config use-context nautilus
 
 # Images. Nautilus nodes are x86_64, so build for linux/amd64. The registry and
 # whether the packages are public are your call.
-docker buildx build --platform linux/amd64 -t ghcr.io/<user>/vllm-router:cpu-final --push router/
-docker buildx build --platform linux/amd64 -t ghcr.io/<user>/vllm-loadgen:cpu-final --push loadgen/
+docker buildx build --platform linux/amd64 -t ghcr.io/akshitha-nagaraj/vllm-router:d4fc61f --push router/
+docker buildx build --platform linux/amd64 -t ghcr.io/akshitha-nagaraj/vllm-loadgen:b978c18 --push loadgen/
 
 # Once. Then wait for the download Job to complete (~15GB).
 kubectl apply -f gpu/hf-cache-pvc.yaml
@@ -87,7 +87,7 @@ kubectl create -f gpu/vllm-job.yaml
 kubectl wait --for=condition=Ready pod -l app=vllm --timeout=30m
 ./gpu/record-env.sh results/gpu2r-env.txt
 
-export LOADGEN_IMAGE=ghcr.io/<user>/vllm-loadgen:cpu-final LOADGEN_PULL_POLICY=Always LOADGEN_CPU=1
+export LOADGEN_IMAGE=ghcr.io/akshitha-nagaraj/vllm-loadgen:b978c18 LOADGEN_PULL_POLICY=Always LOADGEN_CPU=1
 ./run-experiment.sh round_robin gpu2r-n64-rep1 \
   MODEL=Qwen/Qwen2.5-7B-Instruct VLLM_HOST=vllm SEED=1 N_SYSTEM_PROMPTS=64 \
   SESSION_RATE=<from G0> DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8

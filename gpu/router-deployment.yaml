@@ -25,7 +25,7 @@ spec:
     spec:
       containers:
         - name: router
-          image: ghcr.io/akshitha-nagaraj/vllm-router:cpu-final # placeholder, see PLAN.md
+          image: ghcr.io/akshitha-nagaraj/vllm-router:d4fc61f # tag = last commit touching router/, same code as the CPU runs
           imagePullPolicy: Always
           env:
             - name: POLICY # set per run by run-experiment.sh
