@@ -5,6 +5,10 @@
 #   ./run-experiment.sh cache_aware shared-4 SESSION_RATE=0.3 N_SYSTEM_PROMPTS=4
 #
 # VAR=value pairs are passed to the load generator (see loadgen/loadgen.py).
+# Optional environment variables, for running on a cluster other than kind:
+#   LOADGEN_IMAGE        image to run (default vllm-loadgen:dev, loaded with `kind load`)
+#   LOADGEN_PULL_POLICY  imagePullPolicy (default Never)
+#   LOADGEN_CPU          if set, request and limit this much CPU for the load generator
 # Results go to results/<name>-<policy>.csv (per request) and
 # results/<name>-<policy>.metrics.json (per-replica vLLM cache counters for the run).
 set -euo pipefail
@@ -12,6 +16,16 @@ set -euo pipefail
 policy=$1
 name=$2
 shift 2
+
+loadgen_image=${LOADGEN_IMAGE:-vllm-loadgen:dev}
+pull_policy=${LOADGEN_PULL_POLICY:-Never}
+resources=""
+if [[ -n "${LOADGEN_CPU:-}" ]]; then
+  resources="          resources:
+            requests: {cpu: \"$LOADGEN_CPU\", memory: 1Gi}
+            limits: {cpu: \"$LOADGEN_CPU\", memory: 1Gi}"
+fi
+echo "kubectl context: $(kubectl config current-context)" >&2
 
 # Keep the Mac from idle-sleeping while this script runs; a sleep mid-run stalls
 # the cluster and corrupts the latency measurements.
@@ -42,8 +56,9 @@ spec:
       restartPolicy: Never
       containers:
         - name: loadgen
-          image: vllm-loadgen:dev
-          imagePullPolicy: Never
+          image: ${loadgen_image}
+          imagePullPolicy: ${pull_policy}
+${resources}
           env:
             - {name: SEED, value: "0"}
 ${env_lines}
