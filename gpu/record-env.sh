@@ -24,7 +24,8 @@ pod_info() {
 
 {
   echo "# recorded $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "context=$(kubectl config current-context) namespace=$(kubectl config view --minify -o jsonpath='{..namespace}')"
+  # The namespace is left out on purpose: it identifies the lab, and these files are public.
+  echo "context=$(kubectl config current-context)"
   for pod in $(kubectl get pods -l app=vllm -o name); do
     pod_info "$pod"
     kubectl get "$pod" -o jsonpath='args={.spec.containers[0].args}{"\n"}'
