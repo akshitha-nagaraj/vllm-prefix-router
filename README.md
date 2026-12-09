@@ -2,11 +2,15 @@
 
 Prefix-cache-aware request routing for multi-replica vLLM on Kubernetes.
 
-Once the system prompts no longer fit in one replica's cache, routing requests by prompt prefix served up to 16 points more prompt tokens from cache than round-robin, and cut median time to first token by up to 42%. [Details below.](#results)
+[![CI](https://github.com/akshitha-nagaraj/vllm-prefix-router/actions/workflows/ci.yml/badge.svg)](https://github.com/akshitha-nagaraj/vllm-prefix-router/actions/workflows/ci.yml)
+
+A router that sends each request to the vLLM replica most likely to have its prompt prefix cached, compared against round-robin and a load-aware hybrid. With 128 distinct system prompts, cache-aware routing served 60.2% of prompt tokens from cache against 43.9% for round-robin (+16.3 percentage points) and cut median time to first token from 9.14s to 6.12s (33% lower). With 64 prompts the gain was +12.6 percentage points of cache hit rate and a 42% lower median time to first token. [Details below.](#results)
+
+**Scope.** 2 vLLM replicas, CPU only, on an Apple Silicon Mac under kind (single-node Kubernetes in Docker), serving Qwen2.5-0.5B-Instruct with vLLM v0.31.0. Each configuration was run 3 times, and every result in this README can be recomputed from the files in [`results/`](results/).
 
 ## The problem
 
-vLLM caches the KV state of prompt prefixes it has already processed (automatic prefix caching). When a new request shares a prefix with an earlier one, such as the same system prompt or an earlier turn of the same conversation, vLLM skips recomputing it. On a single replica this is a large win. In a quick test on this setup, a ~2.3k-token prompt took 12.4s cold and 0.32s when its prefix was cached.
+vLLM caches the KV state of prompt prefixes it has already processed (automatic prefix caching). When a new request shares a prefix with an earlier one, such as the same system prompt or an earlier turn of the same conversation, vLLM skips recomputing it. On a single replica this is a large win, especially on CPU where prefill is slow.
 
 With several replicas behind a standard load balancer, that benefit mostly disappears.
 
@@ -25,25 +29,52 @@ A router sits in front of the vLLM replicas and compares three policies.
 |---|---|
 | Round-robin | Baseline. Ignores the request content. |
 | Cache-aware | Sends each request to the replica with the longest matching prefix. |
-| Hybrid | Cache-aware, but falls back to the least-loaded replica when the preferred one's in-flight request count exceeds the least-loaded one's by more than a threshold. |
+| Hybrid | Cache-aware, but falls back to the least-loaded replica when the preferred one's in-flight request count exceeds the least-loaded one's by both a fixed gap and a ratio. |
 
 I used round-robin as the baseline because it is what a standard Kubernetes Service effectively does. All three policies run inside the same router, so measured differences come from the policy rather than from the network path. The experiments measure how much cache hit rate and time-to-first-token improve over round-robin as the number of distinct system prompts, and so the cache pressure, grows.
+
+```mermaid
+flowchart LR
+    LG["Load generator<br/>(Kubernetes Job)<br/>multi-turn chat sessions"]
+    subgraph R["Router (1 pod)"]
+        K["Routing key<br/>chained hashes of 128-char<br/>prompt chunks"]
+        P{"Policy<br/>round-robin<br/>cache-aware<br/>hybrid"}
+        T[("Prefix table<br/>chunk hash to replica<br/>LRU, plus in-flight<br/>count per replica")]
+        K --> P
+        T <--> P
+    end
+    DNS["Headless Service<br/>DNS lists ready pod IPs"]
+    V1["vLLM replica 1<br/>prefix cache ~43k tokens"]
+    V2["vLLM replica 2<br/>prefix cache ~43k tokens"]
+    LG -- "POST /v1/chat/completions" --> K
+    DNS -. "refreshed every 2s" .-> P
+    P -- "proxied, streamed" --> V1
+    P --> V2
+    LG -. "cache counters from /metrics<br/>before and after each run" .-> V1
+    LG -.-> V2
+```
+
+The router extracts the prompt text (for chat requests, the messages concatenated in order), splits it into 128-character chunks, and hashes each chunk together with the hash of everything before it. Two prompts share the hash of chunk i only if they share the whole prefix up to chunk i. The cache-aware policy walks these hashes through a table that maps each hash to the replica that last served it, picks the replica with the deepest match, and falls back to the replica with the fewest in-flight requests when nothing matches. The hybrid policy also leaves the matched replica when its in-flight count exceeds the least-busy replica's by at least 4 and by at least 1.5x. The routing logic is covered by unit tests in [`tests/`](tests/).
 
 I did not test more than 2 replicas, tuning the hybrid thresholds, and workloads dominated by one very popular prompt (the hotspot case the hybrid policy is designed for).
 
 ## Results
 
-**When the set of distinct system prompts is larger than one replica's cache, cache-aware routing serves 13–16 percentage points more prompt tokens from cache than round-robin, and cuts median time to first token by 33–42%.** When every prompt fits in each replica's cache, the policies perform about the same.
+**With 64 or 128 distinct system prompts, cache-aware routing served 13–16 percentage points more prompt tokens from cache than round-robin (+12.6 at 64, +16.3 at 128) and had a 33–42% lower median time to first token (42% lower at 64, 33% lower at 128).** With 4 or 16 prompts the hit-rate gain was small (+1.3 and +4.3 percentage points). Median time to first token was 17% lower at 4 prompts and 11% lower at 16, but at both sizes the per-run ranges of the two policies overlap, so those latency gains are within run-to-run noise.
+
+All results are from 2 replicas on CPU (Apple Silicon, kind), Qwen2.5-0.5B-Instruct, 3 runs per configuration.
 
 The workload is multi-turn chat on 2 replicas, with about 0.8 new sessions per second for 2 minutes, 3 turns per session, and a ~420-token system prompt drawn from N distinct prompts. Each configuration was run 3 times. Lines show the mean, and the faint dots show the individual runs.
 
 I held think time and reply length fixed and varied the number of distinct system prompts, because that controls cache pressure directly. I capped replies at 8 tokens because CPU decoding is slow enough to swamp the prefill time that routing affects. I report hit rate as well as latency because it measures the mechanism directly, and it doesn't drift with host speed the way latency did between sessions.
 
+**How hit rate is measured.** Before and after each run, the load generator reads vLLM's `prefix_cache_queries_total` and `prefix_cache_hits_total` counters from every replica. Both count tokens. The run's hit rate is total hits divided by total queries, summed over both replicas. In every run of the final dataset the query count equals vLLM's `prompt_tokens_total`, so "cache hit rate" and "fraction of prompt tokens served from cache" are the same number. The table shows the mean of the 3 runs' hit rates, and percentage-point gains are differences between those means.
+
 ![Prefix cache hit rate](results/figures/final-hit-rate.png)
 
 ![Median time to first token](results/figures/final-ttft-p50.png)
 
-| System prompts | Policy | Cache hit rate | TTFT p50 | TTFT p95 |
+| System prompts | Policy | Cache hit rate (% of prompt tokens) | TTFT p50 | TTFT p95 |
 |---|---|---|---|---|
 | 4 | Round-robin | 78.0% | 2.54s | 5.07s |
 | 4 | Cache-aware | 79.3% | 2.11s | 4.05s |
@@ -62,11 +93,12 @@ These are means of 3 runs. The per-run ranges are in [`results/final-summary.md`
 
 **What the results show**
 
-- **The benefit comes from not duplicating the cache.** Round-robin eventually stores every system prompt on both replicas, so together they hold no more distinct prompts than one replica does. Cache-aware routing splits the prompts between the replicas, which roughly doubles the effective cache size. With 4 or 16 prompts (about 2k–7k tokens), everything fits in each replica's ~43k-token cache anyway, and the policies tie. At 64 and 128 prompts it no longer fits, and the hit-rate gap opens to +12.6 points at 64 and +16.3 at 128.
-- **Hit rate is the most stable measurement.** Repeated runs agree within 1–5 points, and an earlier single-repeat experiment (`exp3`) gave nearly the same values. Latency moved by up to 1.5–2x between sessions on the same host, so compare latencies within this table, not across experiments.
+- **The benefit comes from not duplicating the cache.** Round-robin eventually stores every system prompt on both replicas, so together they hold no more distinct prompts than one replica does. Cache-aware routing splits the prompts between the replicas, which roughly doubles the effective cache size. With 4 or 16 prompts (about 2k–7k tokens of system prompt), every prompt fits in each replica's ~43k-token cache, and the hit-rate gap is small (+1.3 and +4.3 percentage points). At 64 prompts the system prompts alone are about 27k tokens, and together with the active conversation histories they put the cache under pressure. The hit-rate gap opens to +12.6 percentage points at 64 and +16.3 at 128.
+- **Small prompt sets gain little.** At 4 prompts both replicas already cache every system prompt under round-robin, so routing can only save the conversation-history part of each prompt. The 17% lower median latency there comes with overlapping per-run ranges, cache-aware was faster in 2 of the 3 paired runs, and the slowest round-robin run is one flagged as possibly disturbed by other work on the host ([`results/NOTES.md`](results/NOTES.md)).
+- **Hit rate is the most stable measurement.** Repeated runs agree within 1–5 percentage points, and an earlier single-repeat experiment (`exp3`) gave nearly the same values. Latency moved by up to 1.5–2x between sessions on the same host, so compare latencies within this table, not across experiments.
 - **The hybrid policy did not pay off here.** Its hit rate is close to cache-aware's, but its median latency was higher at 16 and 64 prompts in every run. The likely cause is that it sends a request away from its cached replica when there is a momentary load imbalance, and so pays for a full prefill. This has not been confirmed. The workload has no single dominant prompt, which is the hotspot case the hybrid policy is designed for, so this setup does not test where it should help.
 
-**Caveats.** These runs used a CPU only, a 0.5B model, 2 replicas, and 3 runs per configuration.
+**Caveats.** These runs used a CPU only, a 0.5B model, 2 replicas, and 3 runs per configuration. On a CPU, prefill is slow, so a cache miss costs more than it would on a GPU and the latency gaps are likely wider. A GPU re-run is planned in [`gpu/PLAN.md`](gpu/PLAN.md), and its results will go in a separate section next to these.
 
 **A lesson from the benchmarking.** My first experiment made the hybrid policy look much worse under heavy load. When I re-ran it with the policy order reversed, whichever policy ran last in a block was slowest, regardless of which policy it was. After that, I rotated the order and paused between runs. The full experiment log is in [`results/NOTES.md`](results/NOTES.md).
 
@@ -114,6 +146,15 @@ kind load docker-image vllm-loadgen:dev --name vllm
 ```
 
 The script restarts the router with the chosen policy, so every run starts with an empty routing table, and writes one CSV row per request to `results/<name>-<policy>.csv`. Each row records the session, turn, prompt length, the replica that served it, time-to-first-token, and total latency. The workload is controlled by `SESSION_RATE`, `DURATION`, `N_SYSTEM_PROMPTS`, `SYSTEM_PROMPT_CHARS`, `TURNS`, `USER_MSG_CHARS`, `THINK_TIME`, and `MAX_TOKENS`.
+
+### Tests
+
+The routing logic has unit tests that run without a cluster or a model. CI runs them and `ruff` on every push and pull request.
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && pytest
+```
 
 ### Notes on running vLLM on CPU in Kubernetes
 
