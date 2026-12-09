@@ -1,0 +1,4 @@
+# For running the unit tests and linter (pip install -r requirements-dev.txt)
+-r router/requirements.txt
+pytest==9.2.0
+ruff==0.17.6
