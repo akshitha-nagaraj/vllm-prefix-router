@@ -1,0 +1,125 @@
+# GPU vLLM replicas for NRP Nautilus. GPU version of ../vllm-deployment.yaml.
+#
+# A Job, not a Deployment. Nautilus does not allow Deployments to request GPUs,
+# so each session starts this Job and deletes it when the runs are done:
+#   kubectl create -f gpu/vllm-job.yaml     ...     kubectl delete job vllm
+# parallelism = number of replicas. Each pod serves until the Job is deleted, or
+# until activeDeadlineSeconds, so a forgotten session can't hold GPUs for long.
+#
+# Differences from the CPU deployment, and why:
+# - CUDA image instead of the arm64 CPU image (same vLLM version, v0.31.0).
+# - 7B model instead of 0.5B, in bfloat16.
+# - The KV cache is capped to the same size in tokens as on CPU (43,680 tokens),
+#   so the cache-pressure regime matches the CPU experiment. See PLAN.md.
+# - torch.compile and CUDA graphs are left on (the CPU run disabled compilation
+#   only to fit in laptop memory).
+# - Each pod downloads the weights from Hugging Face into its own local disk
+#   (an init container) before vLLM starts. Reading them from the shared CephFS
+#   volume stalled for 10+ minutes on nodes far from the volume's region.
+# - All replicas are pinned to one region and one GPU model (see affinity).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vllm
+spec:
+  parallelism: 2 # number of replicas; 4 for experiment G2
+  completions: 2 # keep equal to parallelism
+  backoffLimit: 0 # a crashed replica should stop the session, not restart silently
+  activeDeadlineSeconds: 21600 # 6 hours, then Kubernetes deletes the pods
+  template:
+    metadata:
+      labels:
+        app: vllm # the headless Service (../vllm-service.yaml) selects on this
+    spec:
+      restartPolicy: Never
+      affinity:
+        # Placement is part of the experimental setup. Every replica, the router
+        # and the load generator run in one zone (unl, University of Nebraska-
+        # Lincoln, in region us-central), so network distance is small and the
+        # same for every replica. All replicas are A10s: unl holds all 143
+        # unreserved A10s in us-central (18 nodes, 2026-12-08). Fallback: an
+        # A10 zone in us-east, never mixed with unl in one result.
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values: [unl]
+                  - key: nvidia.com/gpu.product
+                    operator: In
+                    values: [NVIDIA-A10]
+      initContainers:
+        - name: download-model
+          image: python:3.12-slim
+          command: [sh, -c]
+          args:
+            - pip install --no-cache-dir -q huggingface_hub==0.36.2 &&
+              hf download Qwen/Qwen2.5-7B-Instruct --exclude "*.pth"
+          env:
+            - name: HF_HOME
+              value: /hf-cache
+          resources: # 1 CPU / 2GB: the size Nautilus exempts from usage checks
+            requests: {cpu: "1", memory: 2Gi, ephemeral-storage: 25Gi}
+            limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 25Gi}
+          volumeMounts:
+            - name: hf-cache
+              mountPath: /hf-cache
+      containers:
+        - name: vllm
+          # v0.31.0, pinned by digest (multi-arch index; amd64 = sha256:a4a4c043...).
+          image: vllm/vllm-openai:v0.31.0@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3
+          args:
+            - --model=Qwen/Qwen2.5-7B-Instruct
+            - --dtype=bfloat16
+            - --max-model-len=4096 # same as CPU; prompts in this workload are < 1k tokens
+            - --enable-prefix-caching # on by default in V1; stated for the record
+            # 43,680 tokens x 57,344 bytes per token (28 layers x 4 KV heads x
+            # 128 dims x 2 for K and V x 2 bytes) = the CPU run's capacity in tokens.
+            # Check the startup log line reporting the KV cache size in tokens.
+            - --kv-cache-memory-bytes=2504785920
+          env:
+            - name: HF_HOME
+              value: /hf-cache
+            - name: HF_HUB_OFFLINE # the init container already downloaded the weights
+              value: "1"
+          ports:
+            - containerPort: 8000
+          resources:
+            # Nautilus flags pods whose use is outside 20-200% of requested CPU or
+            # 20-150% of requested memory, and wants limits within 20% of requests.
+            # Requests equal limits. Revisit after G0 using the namespace dashboard.
+            requests:
+              cpu: "4"
+              memory: 16Gi
+              nvidia.com/gpu: 1
+              ephemeral-storage: 25Gi # weights (~15GB) plus compile caches
+            limits:
+              cpu: "4"
+              memory: 16Gi
+              nvidia.com/gpu: 1
+              ephemeral-storage: 25Gi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            failureThreshold: 90 # model load + torch.compile + CUDA graph capture (15 min)
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+            - name: hf-cache
+              mountPath: /hf-cache
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+        - name: hf-cache # node-local disk, deleted with the pod
+          emptyDir:
+            sizeLimit: 25Gi

@@ -1,0 +1,39 @@
+# recorded 2026-12-09T02:55:22Z
+## kubectl context / namespace
+nautilus
+<namespace redacted>
+## pod/vllm-k5xjl
+region/gpu:
+node=hcc-nrp-shor-c5905.unl.edu
+image=docker.io/vllm/vllm-openai@sha256:a4a4c0437bf7240089da5f08aa370c4aee17ae5290f7a3b468825ee26c4c3a6b
+args=["--model=Qwen/Qwen2.5-7B-Instruct","--dtype=bfloat16","--max-model-len=4096","--enable-prefix-caching","--kv-cache-memory-bytes=2504785920"]
+resources={"limits":{"cpu":"4","ephemeral-storage":"25Gi","memory":"16Gi","nvidia.com/gpu":"1"},"requests":{"cpu":"4","ephemeral-storage":"25Gi","memory":"16Gi","nvidia.com/gpu":"1"}}
+us-central gpu=NVIDIA-A10 memory_mib=23028 driver=595.91.07
+name, memory.total [MiB], driver_version, clocks.max.sm [MHz]
+NVIDIA A10, 23028 MiB, 595.91.07, 1695 MHz
+vllm 0.31.0 torch 2.13.0+cu130 cuda 13.0
+(EngineCore pid=86) INFO 12-09 02:44:24 [utils.py:343] Using LBNHC KV cache layout.
+(EngineCore pid=86) INFO 12-09 02:44:46 [gpu_worker.py:603] Initial free memory 21.83 GiB, reserved 2.33 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=86) INFO 12-09 02:44:46 [kv_cache_utils.py:2464] GPU KV cache size: 43,680 tokens, Maximum concurrency for 4,096 tokens per request: 10.66x
+
+
+(EngineCore pid=86) INFO 12-09 02:45:03 [core.py:373] init engine (profile, create kv cache, warmup model) took 38.34 s (compilation: 19.62 s)
+## pod/vllm-n9zrn
+region/gpu:
+node=gpu-14.nrp.mghpcc.org
+image=docker.io/vllm/vllm-openai@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3
+args=["--model=Qwen/Qwen2.5-7B-Instruct","--dtype=bfloat16","--max-model-len=4096","--enable-prefix-caching","--kv-cache-memory-bytes=2504785920"]
+resources={"limits":{"cpu":"4","ephemeral-storage":"25Gi","memory":"16Gi","nvidia.com/gpu":"1"},"requests":{"cpu":"4","ephemeral-storage":"25Gi","memory":"16Gi","nvidia.com/gpu":"1"}}
+us-east gpu=NVIDIA-A10 memory_mib=23028 driver=615.71.09
+name, memory.total [MiB], driver_version, clocks.max.sm [MHz]
+NVIDIA A10, 23028 MiB, 615.71.09, 1695 MHz
+vllm 0.31.0 torch 2.13.0+cu130 cuda 13.0
+(EngineCore pid=87) INFO 12-09 02:54:06 [utils.py:343] Using LBNHC KV cache layout.
+(EngineCore pid=87) INFO 12-09 02:54:31 [gpu_worker.py:603] Initial free memory 21.88 GiB, reserved 2.33 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=87) INFO 12-09 02:54:31 [kv_cache_utils.py:2464] GPU KV cache size: 43,680 tokens, Maximum concurrency for 4,096 tokens per request: 10.66x
+
+
+(EngineCore pid=87) INFO 12-09 02:54:48 [core.py:373] init engine (profile, create kv cache, warmup model) took 41.35 s (compilation: 21.86 s)
+## router
+image=ghcr.io/akshitha-nagaraj/vllm-router:d4fc61f
+env=[{"name":"POLICY","value":"cache_aware"},{"name":"BACKEND_HOST","value":"vllm"},{"name":"CHUNKS_PER_BACKEND","value":"1300"}]

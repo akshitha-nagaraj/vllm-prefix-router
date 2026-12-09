@@ -101,3 +101,11 @@ This is the dataset behind the README results. It sweeps `N_SYSTEM_PROMPTS` over
 - **Hit rate replicates exp3 closely.** The gap between cache-aware and round-robin is +1.3 points at N=4, +4.3 at 16, +12.6 at 64, and +16.3 at 128.
 - **Latency:** at N=64 and N=128, no cache-aware run was slower than any round-robin run at p50.
 - **Hybrid** was slower than cache-aware at p50 in every repeat at N=16 and N=64, with a similar hit rate. One untested explanation: spills to the other replica pay for a full prefill, and on CPU a full prefill is expensive enough to outweigh the queueing they avoid.
+
+## GPU smoke test (`gpu-smoke-*`)
+
+A pipeline check on NRP Nautilus, not a result. Round-robin, 2 replicas of Qwen2.5-7B-Instruct on NVIDIA A10s, `N_SYSTEM_PROMPTS=4`, `SESSION_RATE=1`, `DURATION=60`.
+
+- **Placement was cross-country.** One replica ran in us-central (Nebraska), the other in us-east (Massachusetts), and the router in us-west. This is why later GPU runs pin every pod to one zone. Its latencies are not comparable to anything and should not be reported.
+- **What it confirmed.** vLLM reported a KV cache of 43,680 tokens per replica, matching the CPU run's capacity. All 156 requests succeeded, split 78/78. The cache counters work, and queries equal prompt tokens, so hit rate means the same thing as on CPU.
+- **The env file was recorded before the per-run format.** The namespace was redacted from it afterwards.
