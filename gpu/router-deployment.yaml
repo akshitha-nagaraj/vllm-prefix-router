@@ -23,10 +23,19 @@ spec:
       labels:
         app: router
     spec:
+      affinity: # same region as the vLLM replicas; see vllm-job.yaml
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/region
+                    operator: In
+                    values: [us-central]
       containers:
         - name: router
-          image: ghcr.io/akshitha-nagaraj/vllm-router:d4fc61f # tag = last commit touching router/, same code as the CPU runs
-          imagePullPolicy: Always
+          # Tag d4fc61f = last commit touching router/, the code used for the CPU runs.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:d4fc61f@sha256:38a3de4f0a65efd4c4c48155a4f23b9581b451d4c2339732a10e75035cdf1bf6
+          imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
           env:
             - name: POLICY # set per run by run-experiment.sh
               value: cache_aware

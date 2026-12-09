@@ -16,7 +16,7 @@
 # - Each pod downloads the weights from Hugging Face into its own local disk
 #   (an init container) before vLLM starts. Reading them from the shared CephFS
 #   volume stalled for 10+ minutes on nodes far from the volume's region.
-# - All replicas are pinned to one GPU model so they are identical.
+# - All replicas are pinned to one region and one GPU model (see affinity).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -33,30 +33,21 @@ spec:
     spec:
       restartPolicy: Never
       affinity:
-        # Any GPU with at least 24GB and bfloat16 support (Ampere or newer) that is
-        # requested as plain nvidia.com/gpu. Nautilus was too busy on 2026-12-08 to
-        # wait for one specific type. gpu/record-env.sh records the type used.
+        # Placement is part of the experimental setup. Every replica, the router
+        # and the load generator run in one region (us-central), so network
+        # distance is small and the same for every replica. All replicas are
+        # A10s, the largest pool open to this namespace there (143 GPUs on 18
+        # nodes, 2026-12-08). Fallback: us-east, also A10, never mixed in one result.
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
+                  - key: topology.kubernetes.io/region
+                    operator: In
+                    values: [us-central]
                   - key: nvidia.com/gpu.product
                     operator: In
-                    values:
-                      - NVIDIA-L40
-                      - NVIDIA-L40S
-                      - NVIDIA-A10
-                      - NVIDIA-GeForce-RTX-3090
-                      - NVIDIA-GeForce-RTX-4090
-                      - NVIDIA-RTX-A5000
-        # All replicas on nodes with the same GPU model (they may be on different
-        # nodes). Requiring one node instead often left a replica pending.
-        podAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels:
-                  app: vllm
-              topologyKey: nvidia.com/gpu.product
+                    values: [NVIDIA-A10]
       initContainers:
         - name: download-model
           image: python:3.12-slim
@@ -75,7 +66,8 @@ spec:
               mountPath: /hf-cache
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.31.0 # CUDA 13.0 build; L40 nodes run driver 615
+          # v0.31.0, pinned by digest (multi-arch index; amd64 = sha256:a4a4c043...).
+          image: vllm/vllm-openai:v0.31.0@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3
           args:
             - --model=Qwen/Qwen2.5-7B-Instruct
             - --dtype=bfloat16
