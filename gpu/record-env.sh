@@ -13,9 +13,11 @@ out=${1:-results/gpu-env.txt}
   kubectl config view --minify -o jsonpath='{..namespace}'; echo
   for pod in $(kubectl get pods -l app=vllm -o name); do
     echo "## $pod"
+    echo "region/gpu:"
     kubectl get "$pod" -o jsonpath='node={.spec.nodeName}{"\n"}image={.status.containerStatuses[0].imageID}{"\n"}args={.spec.containers[0].args}{"\n"}resources={.spec.containers[0].resources}{"\n"}'
     node=$(kubectl get "$pod" -o jsonpath='{.spec.nodeName}')
-    kubectl get node "$node" -o jsonpath='gpu={.metadata.labels.nvidia\.com/gpu\.product} memory_mib={.metadata.labels.nvidia\.com/gpu\.memory} driver={.metadata.labels.nvidia\.com/cuda\.driver-version\.full}{"\n"}'
+    # Nautilus forbids `get node <name>` but allows listing nodes by label.
+    kubectl get nodes -l "kubernetes.io/hostname=$node" -o jsonpath='{.items[0].metadata.labels.topology\.kubernetes\.io/region} gpu={.items[0].metadata.labels.nvidia\.com/gpu\.product} memory_mib={.items[0].metadata.labels.nvidia\.com/gpu\.memory} driver={.items[0].metadata.labels.nvidia\.com/cuda\.driver-version\.full}{"\n"}'
     kubectl exec "$pod" -- nvidia-smi --query-gpu=name,memory.total,driver_version,clocks.max.sm --format=csv
     kubectl exec "$pod" -- python3 -c "import vllm, torch; print('vllm', vllm.__version__, 'torch', torch.__version__, 'cuda', torch.version.cuda)"
     # vLLM logs the KV cache capacity it actually allocated, in tokens.

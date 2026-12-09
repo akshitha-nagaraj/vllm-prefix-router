@@ -13,7 +13,9 @@
 #   so the cache-pressure regime matches the CPU experiment. See PLAN.md.
 # - torch.compile and CUDA graphs are left on (the CPU run disabled compilation
 #   only to fit in laptop memory).
-# - Weights are read from a shared volume filled once by download-model-job.yaml.
+# - Each pod downloads the weights from Hugging Face into its own local disk
+#   (an init container) before vLLM starts. Reading them from the shared CephFS
+#   volume stalled for 10+ minutes on nodes far from the volume's region.
 # - All replicas are pinned to one GPU model so they are identical.
 apiVersion: batch/v1
 kind: Job
@@ -31,13 +33,46 @@ spec:
     spec:
       restartPolicy: Never
       affinity:
+        # Any GPU with at least 24GB and bfloat16 support (Ampere or newer) that is
+        # requested as plain nvidia.com/gpu. Nautilus was too busy on 2026-12-08 to
+        # wait for one specific type. gpu/record-env.sh records the type used.
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
                   - key: nvidia.com/gpu.product
                     operator: In
-                    values: [NVIDIA-L40] # fallback: NVIDIA-A10 (24GB), see PLAN.md
+                    values:
+                      - NVIDIA-L40
+                      - NVIDIA-L40S
+                      - NVIDIA-A10
+                      - NVIDIA-GeForce-RTX-3090
+                      - NVIDIA-GeForce-RTX-4090
+                      - NVIDIA-RTX-A5000
+        # All replicas on nodes with the same GPU model (they may be on different
+        # nodes). Requiring one node instead often left a replica pending.
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: vllm
+              topologyKey: nvidia.com/gpu.product
+      initContainers:
+        - name: download-model
+          image: python:3.12-slim
+          command: [sh, -c]
+          args:
+            - pip install --no-cache-dir -q huggingface_hub==0.36.2 &&
+              hf download Qwen/Qwen2.5-7B-Instruct --exclude "*.pth"
+          env:
+            - name: HF_HOME
+              value: /hf-cache
+          resources: # 1 CPU / 2GB: the size Nautilus exempts from usage checks
+            requests: {cpu: "1", memory: 2Gi, ephemeral-storage: 25Gi}
+            limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 25Gi}
+          volumeMounts:
+            - name: hf-cache
+              mountPath: /hf-cache
       containers:
         - name: vllm
           image: vllm/vllm-openai:v0.31.0 # CUDA 13.0 build; L40 nodes run driver 615
@@ -53,7 +88,7 @@ spec:
           env:
             - name: HF_HOME
               value: /hf-cache
-            - name: HF_HUB_OFFLINE # weights are already on the volume; never download here
+            - name: HF_HUB_OFFLINE # the init container already downloaded the weights
               value: "1"
           ports:
             - containerPort: 8000
@@ -65,16 +100,18 @@ spec:
               cpu: "4"
               memory: 16Gi
               nvidia.com/gpu: 1
+              ephemeral-storage: 25Gi # weights (~15GB) plus compile caches
             limits:
               cpu: "4"
               memory: 16Gi
               nvidia.com/gpu: 1
+              ephemeral-storage: 25Gi
           startupProbe:
             httpGet:
               path: /health
               port: 8000
             periodSeconds: 10
-            failureThreshold: 90 # model load + torch.compile + CUDA graph capture
+            failureThreshold: 90 # model load + torch.compile + CUDA graph capture (15 min)
           readinessProbe:
             httpGet:
               path: /health
@@ -85,12 +122,11 @@ spec:
               mountPath: /dev/shm
             - name: hf-cache
               mountPath: /hf-cache
-              readOnly: true # many pods share this volume; only the download Job writes
       volumes:
         - name: shm
           emptyDir:
             medium: Memory
             sizeLimit: 2Gi
-        - name: hf-cache
-          persistentVolumeClaim:
-            claimName: hf-cache
+        - name: hf-cache # node-local disk, deleted with the pod
+          emptyDir:
+            sizeLimit: 25Gi
