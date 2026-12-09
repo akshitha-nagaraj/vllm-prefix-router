@@ -18,7 +18,10 @@ OUT=${OUT:-/results}
 VLLM_HOST=${VLLM_HOST:-vllm}
 REPLICAS=${REPLICAS:?number of vLLM replicas}
 PAUSE=${PAUSE:-60}                  # seconds between runs, as on kind
-READY_TIMEOUT=${READY_TIMEOUT:-2700} # give up if the replicas are not all ready by then
+# Once the first replica is ready, give up if the rest aren't ready this many
+# seconds later. Before that, wait as long as it takes to get GPUs (hours, on a
+# busy day): the Job's own deadline bounds it, and waiting costs no GPU.
+READY_TIMEOUT=${READY_TIMEOUT:-1800}
 mkdir -p "$OUT"
 
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/sweep.log"; }
@@ -42,10 +45,16 @@ EOF
 }
 
 log "sweep $RUNS: waiting for $REPLICAS ready replicas of $VLLM_HOST"
-start=$SECONDS
-until [[ $(ready_replicas) -eq $REPLICAS ]]; do
-  if (( SECONDS - start > READY_TIMEOUT )); then
-    log "only $(ready_replicas) of $REPLICAS replicas ready after ${READY_TIMEOUT}s; giving up"
+first_ready=""
+while :; do
+  n=$(ready_replicas)
+  (( n == REPLICAS )) && break
+  if (( n > 0 )) && [[ -z $first_ready ]]; then
+    first_ready=$SECONDS
+    log "$n of $REPLICAS replicas ready; waiting up to ${READY_TIMEOUT}s for the rest"
+  fi
+  if [[ -n $first_ready ]] && (( SECONDS - first_ready > READY_TIMEOUT )); then
+    log "only $n of $REPLICAS replicas ready ${READY_TIMEOUT}s after the first; giving up"
     exit 2
   fi
   sleep 15
