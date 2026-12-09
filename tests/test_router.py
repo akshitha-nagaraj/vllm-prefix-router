@@ -215,3 +215,15 @@ def test_hybrid_thresholds_are_configurable(hybrid_on_a, monkeypatch):
     monkeypatch.setattr(router, "MIN_GAP", 1)
     monkeypatch.setattr(router, "MIN_RATIO", 1.0)
     assert policy.choose([A, B], prompt, {A: 1, B: 0}) == B
+
+
+def test_reset_empties_the_routing_table(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(router, "POLICY", "cache_aware")
+    monkeypatch.setattr(router, "policy", router.CacheAware())
+    router.policy.choose([A, B], chat("x" * (4 * CHUNK)), {})
+    assert router.policy.table
+    reply = asyncio.run(router.reset())
+    assert reply["policy"] == "CacheAware"
+    assert isinstance(router.policy, router.CacheAware) and not router.policy.table

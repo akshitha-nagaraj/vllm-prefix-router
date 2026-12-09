@@ -195,6 +195,16 @@ async def stats():
     }
 
 
+@app.post("/reset")
+async def reset():
+    """Start over with an empty routing table, as a freshly started router would.
+    The in-cluster sweep calls this before every run, in place of a restart."""
+    global policy
+    policy = POLICIES[POLICY]()
+    log.info("routing table reset")
+    return {"ok": True, "policy": type(policy).__name__}
+
+
 @app.post("/v1/{path:path}")
 async def proxy(path: str, request: Request):
     body = await request.body()

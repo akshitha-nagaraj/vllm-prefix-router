@@ -1,0 +1,56 @@
+# Runs a list of load tests inside the cluster (gpu/scripts/sweep.sh), so the
+# laptop only submits the session and can sleep until it is over.
+# gpu/start-session.sh fills in RUNS and REPLICAS and creates it.
+#
+# Uses the load generator image unchanged: the sweep script comes from the
+# sweep-scripts ConfigMap and runs /app/loadgen.py once per run.
+# 1 CPU / 1Gi, under the 1 CPU / 2GB size Nautilus exempts from usage checks.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sweep
+spec:
+  # A retried pod skips the runs it already finished (their CSVs are on the
+  # volume), so a pod evicted mid-sweep resumes rather than starting over.
+  backoffLimit: 2
+  activeDeadlineSeconds: 43200 # 12 hours, same backstop as the vLLM Job
+  ttlSecondsAfterFinished: 259200 # keep the pod's log for 3 days
+  template:
+    metadata:
+      labels:
+        app: sweep # gpu/record-env.sh records pods with this label
+    spec:
+      restartPolicy: Never
+      affinity: # same zone as the vLLM replicas; see vllm-job.yaml
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values: [unl]
+      containers:
+        - name: sweep
+          # Tag b978c18 = last commit touching loadgen/, the code used for the CPU runs.
+          image: ghcr.io/akshitha-nagaraj/vllm-loadgen:b978c18@sha256:5b36b181f77f0bf1fa6543c4e09eab745d57080db1b21cb4e43036b900ddaaa5
+          imagePullPolicy: IfNotPresent
+          command: [bash, /scripts/sweep.sh]
+          env:
+            - {name: RUNS, value: /runs/RUNS_FILE}
+            - {name: REPLICAS, value: "REPLICAS_COUNT"}
+            - {name: VLLM_HOST, value: vllm}
+            - {name: PAUSE, value: "60"}
+          resources:
+            requests: {cpu: "1", memory: 1Gi}
+            limits: {cpu: "1", memory: 1Gi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: runs, mountPath: /runs}
+            - {name: results, mountPath: /results}
+      volumes:
+        - name: scripts
+          configMap: {name: sweep-scripts}
+        - name: runs # gpu/runs/*.txt
+          configMap: {name: sweep-runs}
+        - name: results
+          persistentVolumeClaim: {claimName: vllm-results}

@@ -1,10 +1,12 @@
 # GPU vLLM replicas for NRP Nautilus. GPU version of ../vllm-deployment.yaml.
 #
-# A Job, not a Deployment. Nautilus does not allow Deployments to request GPUs,
-# so each session starts this Job and deletes it when the runs are done:
-#   kubectl create -f gpu/vllm-job.yaml     ...     kubectl delete job vllm
-# parallelism = number of replicas. Each pod serves until the Job is deleted, or
-# until activeDeadlineSeconds, so a forgotten session can't hold GPUs for long.
+# A Job, not a Deployment. Nautilus does not allow Deployments to request GPUs.
+# gpu/start-session.sh creates it together with the sweep Job (gpu/sweep-job.yaml).
+# parallelism = number of replicas. Each replica runs vLLM through
+# gpu/scripts/vllm-run.sh, which stops it once it has been idle for 10 minutes
+# (or has had no request 30 minutes after becoming ready). So when the sweep
+# finishes, fails, or never starts, the GPUs are released without anyone running
+# kubectl, and a sleeping laptop can no longer leave GPUs idle for hours.
 #
 # Differences from the CPU deployment, and why:
 # - CUDA image instead of the arm64 CPU image (same vLLM version, v0.31.0).
@@ -25,7 +27,13 @@ spec:
   parallelism: 2 # number of replicas; 4 for experiment G2
   completions: 2 # keep equal to parallelism
   backoffLimit: 0 # a crashed replica should stop the session, not restart silently
-  activeDeadlineSeconds: 21600 # 6 hours, then Kubernetes deletes the pods
+  # Backstop only (the idle stop above is what normally ends a session). Counted
+  # from Job creation, including time spent waiting for GPUs, which took 4 hours
+  # on 2026-12-08, so it is long enough for a 3-hour sweep after a long wait.
+  activeDeadlineSeconds: 43200 # 12 hours
+  # Keep the finished pods (and so their logs) for 3 days: gpu/record-env.sh
+  # reads the GPU, versions, KV cache size and usage from them after the fact.
+  ttlSecondsAfterFinished: 259200
   template:
     metadata:
       labels:
@@ -69,6 +77,7 @@ spec:
         - name: vllm
           # v0.31.0, pinned by digest (multi-arch index; amd64 = sha256:a4a4c043...).
           image: vllm/vllm-openai:v0.31.0@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3
+          command: [bash, /scripts/vllm-run.sh] # runs `vllm serve` with the args below
           args:
             - --model=Qwen/Qwen2.5-7B-Instruct
             - --dtype=bfloat16
@@ -83,6 +92,10 @@ spec:
               value: /hf-cache
             - name: HF_HUB_OFFLINE # the init container already downloaded the weights
               value: "1"
+            - name: NODE_NAME # written to the log by vllm-run.sh
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: POD_IP # matches the replica IPs in each run's metrics.json
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
           ports:
             - containerPort: 8000
           resources:
@@ -115,7 +128,12 @@ spec:
               mountPath: /dev/shm
             - name: hf-cache
               mountPath: /hf-cache
+            - name: scripts
+              mountPath: /scripts
       volumes:
+        - name: scripts # gpu/scripts, created as a ConfigMap by gpu/start-session.sh
+          configMap:
+            name: vllm-scripts
         - name: shm
           emptyDir:
             medium: Memory

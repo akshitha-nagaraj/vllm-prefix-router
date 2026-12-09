@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Runs a list of load tests inside the cluster, so no laptop has to stay awake.
+# Runs in the load generator image as the sweep Job (gpu/sweep-job.yaml).
+#
+# RUNS names a runs file, one run per line:
+#   <policy> <name> VAR=value ...
+# The run talks to the router for that policy (router-round-robin, router-cache-aware,
+# router-hybrid), resets its routing table first, and saves
+#   /results/<name>-<policy>.csv           per request
+#   /results/<name>-<policy>.metrics.json  vLLM cache counters for the run
+#   /results/<name>-<policy>.log           load generator log
+# exactly as run-experiment.sh does on kind. A run whose CSV already exists is
+# skipped, so a restarted sweep resumes where it stopped.
+set -uo pipefail
+
+RUNS=${RUNS:?path to a runs file}
+OUT=${OUT:-/results}
+VLLM_HOST=${VLLM_HOST:-vllm}
+REPLICAS=${REPLICAS:?number of vLLM replicas}
+PAUSE=${PAUSE:-60}                  # seconds between runs, as on kind
+READY_TIMEOUT=${READY_TIMEOUT:-2700} # give up if the replicas are not all ready by then
+mkdir -p "$OUT"
+
+log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/sweep.log"; }
+
+# Number of vLLM replicas that resolve and answer /health.
+ready_replicas() {
+  python3 - "$VLLM_HOST" <<'EOF'
+import socket, sys, httpx
+try:
+    ips = sorted({i[4][0] for i in socket.getaddrinfo(sys.argv[1], 8000, type=socket.SOCK_STREAM)})
+except socket.gaierror:
+    ips = []
+ok = 0
+for ip in ips:
+    try:
+        ok += httpx.get(f"http://{ip}:8000/health", timeout=5).status_code == 200
+    except httpx.HTTPError:
+        pass
+print(ok)
+EOF
+}
+
+log "sweep $RUNS: waiting for $REPLICAS ready replicas of $VLLM_HOST"
+start=$SECONDS
+until [[ $(ready_replicas) -eq $REPLICAS ]]; do
+  if (( SECONDS - start > READY_TIMEOUT )); then
+    log "only $(ready_replicas) of $REPLICAS replicas ready after ${READY_TIMEOUT}s; giving up"
+    exit 2
+  fi
+  sleep 15
+done
+log "all $REPLICAS replicas ready"
+
+first=1
+while read -r policy name vars; do
+  [[ -z "${policy:-}" || $policy == \#* ]] && continue
+  base="$OUT/$name-$policy"
+  if [[ -s $base.csv ]]; then
+    log "skip $name-$policy (already done)"
+    continue
+  fi
+  [[ $first == 1 ]] || sleep "$PAUSE"
+  first=0
+  # A replica that restarted mid-sweep would start with a cold cache and new IP.
+  n=$(ready_replicas)
+  if [[ $n -ne $REPLICAS ]]; then
+    log "only $n of $REPLICAS replicas ready before $name-$policy; stopping"
+    exit 3
+  fi
+  router="http://router-${policy//_/-}:8080"
+  if ! python3 -c 'import sys, httpx; httpx.post(sys.argv[1] + "/reset", timeout=10).raise_for_status()' "$router"; then
+    log "could not reset $router; stopping"
+    exit 4
+  fi
+  log "run $name-$policy: $vars"
+  # shellcheck disable=SC2086  # vars is a list of VAR=value words
+  if ! env SEED=0 $vars ROUTER_URL="$router" VLLM_HOST="$VLLM_HOST" \
+      python3 /app/loadgen.py < /dev/null > "$base.out" 2> "$base.log"; then
+    log "load generator failed for $name-$policy (see $base.log); stopping"
+    exit 5
+  fi
+  sed -n '/^---METRICS---$/{n;p;}' "$base.out" > "$base.metrics.json"
+  sed -n '/^---CSV---$/,$p' "$base.out" | tail -n +2 > "$base.csv.tmp"
+  mv "$base.csv.tmp" "$base.csv" # last, so only a complete run counts as done
+  rm "$base.out"
+  log "done $name-$policy: $(grep -E 'hit rate|requests:' "$base.log" | tr '\n' ' ')"
+done < "$RUNS"
+
+touch "$OUT/$(basename "$RUNS" .txt).done"
+log "sweep $RUNS finished"

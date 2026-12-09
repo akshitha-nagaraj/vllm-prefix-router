@@ -1,6 +1,6 @@
 # GPU re-run plan (NRP Nautilus)
 
-**Status.** GPU use approved by advisor on 2026-12-08. Smoke test done on 2026-12-08 (`results/gpu-smoke-*`). Calibration is next.
+**Status.** GPU use approved by advisor on 2026-12-08. Smoke test done on 2026-12-08 (`results/gpu-smoke-*`). The first calibration attempt on 2026-12-08 produced no data: it was driven from a laptop that went to sleep mid-run, and the two A10s sat idle for about 1 hour 50 minutes until the Job's deadline removed them. Sessions now run entirely in the cluster (see "How a session runs"). Calibration is next.
 
 The CPU experiment showed that cache-aware routing raises the prefix cache hit rate over round-robin once the working set outgrows one replica's cache. This plan repeats that experiment on GPUs with a 7B model, keeping the router, load generator, policies, and workload the same, so the two sets of results can sit side by side.
 
@@ -35,10 +35,10 @@ And from the [GPU pods](https://nrp.ai/documentation/userdocs/running/gpu-pods/)
 
 What this means here.
 
-- **vLLM runs as a Job** (`gpu/vllm-job.yaml`), created at the start of a session and deleted at the end, with a 6-hour deadline as a safety net. The router has no GPU, so it stays a Deployment.
-- **Requests equal limits** for every pod. The router and load generator stay at 1 CPU or less and under 2GB, the exempt size.
-- **vLLM's CPU and memory requests come from measurement.** `gpu/sample-usage.sh` samples CPU, memory and GPU use during calibration. Requests are then set to the measured peak plus headroom, not lower. Throttling or an OOM kill mid-run would corrupt the latency numbers, which matters more than shaving requests. First guess before measurement is 4 CPU and 16Gi.
-- **GPU utilization above 40%.** Runs at a load just below the latency knee keep the GPUs busy. Pauses between runs are idle, so a session runs its blocks back to back and deletes the Job right after.
+- **vLLM runs as a Job** (`gpu/vllm-job.yaml`). Each replica stops itself after 10 minutes without a request, so the Job ends on its own when the sweep is over. A 12-hour deadline is the backstop. The routers have no GPU, so they stay Deployments.
+- **Requests equal limits** for every pod. The three routers and the sweep pod stay at 1 CPU or less and under 2GB, the exempt size. So at most 2 pods (4 in G2) are subject to the usage rule. G2 should not overlap with other non-exempt pods of the same user, or the total could pass 4.
+- **vLLM's CPU and memory requests come from measurement.** Each replica logs its CPU, memory and GPU use every 30 seconds, and `gpu/record-env.sh` writes the peak and median into the env file. Requests are then set to the measured peak plus headroom, not lower. Throttling or an OOM kill mid-run would corrupt the latency numbers, which matters more than shaving requests. First guess before measurement is 4 CPU and 16Gi.
+- **GPU utilization above 40%.** Runs at a load just below the latency knee keep the GPUs busy. Pauses between runs are idle, so a session runs its blocks back to back, and the replicas stop 10 minutes after the last run.
 - **Weights are downloaded per pod.** An init container downloads the weights from Hugging Face into the pod's own disk (about 2 minutes). A shared CephFS volume in US West stalled for over 10 minutes on nodes in other regions, and per-pod copies also avoid several pods sharing files on CephFS.
 
 ## Configuration
@@ -59,34 +59,35 @@ What this means here.
 
 All runs use the CPU workload. `N_SYSTEM_PROMPTS` in 4, 16, 64, 128, `TURNS=3`, `THINK_TIME=2`, `MAX_TOKENS=8`, `DURATION=120`, `SYSTEM_PROMPT_CHARS=3000`, `SEED` = repeat number, 3 repeats, policy order rotated between blocks, 60s pause after each run.
 
-1. **G0. Smoke test and calibration** (round-robin only, 2 replicas). Smoke test done (`gpu-smoke`). Calibration sweeps `SESSION_RATE` with `N_SYSTEM_PROMPTS=4` to find where latency starts climbing, as `calib8-*` did on CPU, while `gpu/sample-usage.sh` records resource use. The rate for G1 and G2 sits at the same relative position (just below the knee). Prefix `gpucalib`.
+1. **G0. Smoke test and calibration** (round-robin only, 2 replicas). Smoke test done (`gpu-smoke`). Calibration sweeps `SESSION_RATE` with `N_SYSTEM_PROMPTS=4` to find where latency starts climbing, as `calib8-*` did on CPU. The rate for G1 and G2 sits at the same relative position (just below the knee). Prefix `gpucalib`.
 2. **G1. Two replicas, capped cache.** 4 prompt counts × 3 policies × 3 repeats = 36 runs. Prefix `gpu2r`. This is the direct counterpart to the CPU `final` dataset.
 3. **G2. Four replicas, capped cache.** Same 36 runs with `parallelism: 4`. Prefix `gpu4r`. Round-robin duplicates each prompt 4 ways instead of 2, so this tests the untested "more than 2 replicas" case.
 4. **Optional G3.** If time allows, `MAX_TOKENS=128` at N=64 and 128 for realism, since GPU decoding is fast enough that long replies don't swamp prefill.
 
 **Budget.** About 4–5 minutes per run including warmup and the pause, so about 3 hours per 36-run block. G1 is about 6 GPU-hours (2 GPUs), G2 about 12 (4 GPUs), calibration about 2. Roughly 20–25 GPU-hours in total. Getting GPUs scheduled took 10–20 minutes per session on 2026-12-08.
 
+## How a session runs
+
+Everything runs in the cluster, so the laptop only starts a session and later fetches its results. It can sleep or disconnect in between.
+
+- **Three routers** (`gpu/routers.yaml`), one per policy, each with its own Service. The sweep switches policy by switching address, and calls the router's `POST /reset` before every run, so every run starts with an empty routing table, as after the restart `run-experiment.sh` does on kind.
+- **The sweep Job** (`gpu/sweep-job.yaml`) runs `gpu/scripts/sweep.sh` in the load generator image. It waits for all replicas, runs each line of a runs file (`gpu/runs/*.txt`, one `<policy> <name> VAR=value ...` per line) with a 60-second pause between runs, and writes each run's CSV, cache counters and log to the `vllm-results` volume. It stops if a replica disappears mid-sweep, and a restarted sweep skips runs already on the volume.
+- **The vLLM replicas** run through `gpu/scripts/vllm-run.sh`, which logs the node, GPU and versions, and stops vLLM after 10 minutes without a request (30 minutes if no request ever comes, e.g. the second replica never got a GPU).
+- **Fetching.** `gpu/fetch-results.sh` copies new runs into `results/`, writes `results/<name>-<policy>.env.txt` for each (after checking the run's replica IPs belong to the recorded pods), and deletes the session. Finished pods and their logs are kept 3 days, so this can run long after the session.
+
+Tested end to end on kind on 2026-12-09 with a fake vLLM server: sweep over all three policies, resets, resume, idle stop, fetch and env records.
+
 ## Steps
 
 ```bash
 kubectl config use-context nautilus   # the CPU runs use kind-vllm
 
-# Each session
-kubectl apply -f vllm-service.yaml -f gpu/router-deployment.yaml
-kubectl create -f gpu/vllm-job.yaml
-kubectl wait --for=condition=Ready pod -l app=vllm --timeout=30m
-
-export LOADGEN_IMAGE=ghcr.io/akshitha-nagaraj/vllm-loadgen:b978c18@sha256:5b36b181f77f0bf1fa6543c4e09eab745d57080db1b21cb4e43036b900ddaaa5
-export LOADGEN_PULL_POLICY=IfNotPresent LOADGEN_CPU=1 LOADGEN_ZONE=unl RECORD_ENV=1
-./run-experiment.sh round_robin gpu2r-n64-rep1 \
-  MODEL=Qwen/Qwen2.5-7B-Instruct VLLM_HOST=vllm SEED=1 N_SYSTEM_PROMPTS=64 \
-  SESSION_RATE=<from G0> DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
-
-# When a session ends, free the GPUs
-kubectl delete job vllm
+./gpu/start-session.sh gpu/runs/gpucalib.txt 2   # runs file, replicas
+kubectl logs -f job/sweep                        # optional; waits for GPUs first
+./gpu/fetch-results.sh                           # any time after it finishes
 ```
 
-The router and load generator images were built with `docker buildx build --platform linux/amd64` from `router/` at commit `d4fc61f` and `loadgen/` at `b978c18`, the code used for the CPU runs, and pushed to ghcr.io as public packages.
+The load generator image was built with `docker buildx build --platform linux/amd64` from `loadgen/` at `b978c18`, the code used for the CPU runs. The router image is the CPU runs' router plus the `/reset` endpoint, with routing logic unchanged. Both are public packages on ghcr.io, pinned by digest.
 
 `python results/analyze.py gpu2r` then writes `results/gpu2r-summary.md` and `results/figures/gpu2r-*.png`.
 
