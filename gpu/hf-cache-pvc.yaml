@@ -6,7 +6,7 @@ metadata:
   name: hf-cache
 spec:
   accessModes: [ReadWriteMany]
-  storageClassName: cephfs # listed by `kubectl get storageclass` on Nautilus
+  storageClassName: rook-cephfs # CephFS, US West, where the L40 nodes are
   resources:
     requests:
       storage: 50Gi

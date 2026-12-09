@@ -8,7 +8,7 @@
 # Optional environment variables, for running on a cluster other than kind:
 #   LOADGEN_IMAGE        image to run (default vllm-loadgen:dev, loaded with `kind load`)
 #   LOADGEN_PULL_POLICY  imagePullPolicy (default Never)
-#   LOADGEN_CPU          if set, request and limit this much CPU for the load generator
+#   LOADGEN_CPU          if set, request and limit this much CPU (and 1Gi) for the load generator
 # Results go to results/<name>-<policy>.csv (per request) and
 # results/<name>-<policy>.metrics.json (per-replica vLLM cache counters for the run).
 set -euo pipefail

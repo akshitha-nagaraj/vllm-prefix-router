@@ -1,0 +1,35 @@
+# Downloads Qwen2.5-7B-Instruct (~15GB) onto the shared volume once, before any
+# vLLM pod starts. Nautilus warns against several pods writing the same files on
+# CephFS at once, which is what happens if every replica downloads on startup.
+# No GPU. 1 CPU and 2GB, the size Nautilus exempts from usage checks.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: download-model
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 7200
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: download
+          image: python:3.12-slim
+          command: [sh, -c]
+          args:
+            - pip install --no-cache-dir huggingface_hub==0.36.2 &&
+              hf download Qwen/Qwen2.5-7B-Instruct --exclude "*.pth"
+          env:
+            - name: HF_HOME
+              value: /hf-cache
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {cpu: "1", memory: 2Gi}
+          volumeMounts:
+            - name: hf-cache
+              mountPath: /hf-cache
+      volumes:
+        - name: hf-cache
+          persistentVolumeClaim:
+            claimName: hf-cache

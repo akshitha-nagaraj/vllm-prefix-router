@@ -1,6 +1,10 @@
 # GPU-cluster version of ../router-deployment.yaml. Same router code and settings;
 # only the image location and the replica DNS name change. NOT APPLIED YET.
 #
+# A Deployment is fine here because it requests no GPU. 1 CPU and 256Mi keeps it
+# under the 1 CPU / 2GB size that Nautilus exempts from usage checks. Delete it
+# at the end of a session, and Nautilus removes Deployments after 2 weeks anyway.
+#
 # Nautilus nodes are x86_64, so the image must be built for linux/amd64 and
 # pushed to a registry the cluster can pull from (see PLAN.md).
 apiVersion: apps/v1

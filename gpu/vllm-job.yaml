@@ -1,5 +1,10 @@
-# GPU version of ../vllm-deployment.yaml for NRP Nautilus. NOT APPLIED YET:
-# waiting on advisor approval for GPU use. See PLAN.md.
+# GPU vLLM replicas for NRP Nautilus. GPU version of ../vllm-deployment.yaml.
+#
+# A Job, not a Deployment. Nautilus does not allow Deployments to request GPUs,
+# so each session starts this Job and deletes it when the runs are done:
+#   kubectl create -f gpu/vllm-job.yaml     ...     kubectl delete job vllm
+# parallelism = number of replicas. Each pod serves until the Job is deleted, or
+# until activeDeadlineSeconds, so a forgotten session can't hold GPUs for long.
 #
 # Differences from the CPU deployment, and why:
 # - CUDA image instead of the arm64 CPU image (same vLLM version, v0.31.0).
@@ -8,24 +13,23 @@
 #   so the cache-pressure regime matches the CPU experiment. See PLAN.md.
 # - torch.compile and CUDA graphs are left on (the CPU run disabled compilation
 #   only to fit in laptop memory).
-# - Weights come from a shared PersistentVolumeClaim instead of a host folder.
+# - Weights are read from a shared volume filled once by download-model-job.yaml.
 # - All replicas are pinned to one GPU model so they are identical.
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: batch/v1
+kind: Job
 metadata:
   name: vllm
 spec:
-  replicas: 2 # 4 for experiment G2
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: vllm
+  parallelism: 2 # number of replicas; 4 for experiment G2
+  completions: 2 # keep equal to parallelism
+  backoffLimit: 0 # a crashed replica should stop the session, not restart silently
+  activeDeadlineSeconds: 21600 # 6 hours, then Kubernetes deletes the pods
   template:
     metadata:
       labels:
-        app: vllm
+        app: vllm # the headless Service (../vllm-service.yaml) selects on this
     spec:
+      restartPolicy: Never
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -36,7 +40,7 @@ spec:
                     values: [NVIDIA-L40] # fallback: NVIDIA-A10 (24GB), see PLAN.md
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.31.0 # CUDA 13.0 build; nodes run driver >= 595
+          image: vllm/vllm-openai:v0.31.0 # CUDA 13.0 build; L40 nodes run driver 615
           args:
             - --model=Qwen/Qwen2.5-7B-Instruct
             - --dtype=bfloat16
@@ -49,25 +53,28 @@ spec:
           env:
             - name: HF_HOME
               value: /hf-cache
+            - name: HF_HUB_OFFLINE # weights are already on the volume; never download here
+              value: "1"
           ports:
             - containerPort: 8000
           resources:
-            # Requests equal limits: the namespace is shared, and this keeps the
-            # pod's resources fixed for the whole benchmark.
+            # Nautilus flags pods whose use is outside 20-200% of requested CPU or
+            # 20-150% of requested memory, and wants limits within 20% of requests.
+            # Requests equal limits. Revisit after G0 using the namespace dashboard.
             requests:
-              cpu: "8"
-              memory: 32Gi
+              cpu: "4"
+              memory: 16Gi
               nvidia.com/gpu: 1
             limits:
-              cpu: "8"
-              memory: 32Gi
+              cpu: "4"
+              memory: 16Gi
               nvidia.com/gpu: 1
           startupProbe:
             httpGet:
               path: /health
               port: 8000
             periodSeconds: 10
-            failureThreshold: 90 # first start downloads ~15GB of weights
+            failureThreshold: 90 # model load + torch.compile + CUDA graph capture
           readinessProbe:
             httpGet:
               path: /health
@@ -78,11 +85,12 @@ spec:
               mountPath: /dev/shm
             - name: hf-cache
               mountPath: /hf-cache
+              readOnly: true # many pods share this volume; only the download Job writes
       volumes:
         - name: shm
           emptyDir:
             medium: Memory
-            sizeLimit: 8Gi
+            sizeLimit: 2Gi
         - name: hf-cache
           persistentVolumeClaim:
             claimName: hf-cache
