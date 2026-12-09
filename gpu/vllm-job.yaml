@@ -34,17 +34,18 @@ spec:
       restartPolicy: Never
       affinity:
         # Placement is part of the experimental setup. Every replica, the router
-        # and the load generator run in one region (us-central), so network
-        # distance is small and the same for every replica. All replicas are
-        # A10s, the largest pool open to this namespace there (143 GPUs on 18
-        # nodes, 2026-12-08). Fallback: us-east, also A10, never mixed in one result.
+        # and the load generator run in one zone (unl, University of Nebraska-
+        # Lincoln, in region us-central), so network distance is small and the
+        # same for every replica. All replicas are A10s: unl holds all 143
+        # unreserved A10s in us-central (18 nodes, 2026-12-08). Fallback: an
+        # A10 zone in us-east, never mixed with unl in one result.
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: topology.kubernetes.io/region
+                  - key: topology.kubernetes.io/zone
                     operator: In
-                    values: [us-central]
+                    values: [unl]
                   - key: nvidia.com/gpu.product
                     operator: In
                     values: [NVIDIA-A10]

@@ -23,14 +23,14 @@ spec:
       labels:
         app: router
     spec:
-      affinity: # same region as the vLLM replicas; see vllm-job.yaml
+      affinity: # same zone as the vLLM replicas; see vllm-job.yaml
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: topology.kubernetes.io/region
+                  - key: topology.kubernetes.io/zone
                     operator: In
-                    values: [us-central]
+                    values: [unl]
       containers:
         - name: router
           # Tag d4fc61f = last commit touching router/, the code used for the CPU runs.

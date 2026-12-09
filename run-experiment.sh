@@ -9,7 +9,7 @@
 #   LOADGEN_IMAGE        image to run (default vllm-loadgen:dev, loaded with `kind load`)
 #   LOADGEN_PULL_POLICY  imagePullPolicy (default Never)
 #   LOADGEN_CPU          if set, request and limit this much CPU (and 1Gi) for the load generator
-#   LOADGEN_REGION       if set, run the load generator only on nodes in this region
+#   LOADGEN_ZONE         if set, run the load generator only on nodes in this zone
 #   RECORD_ENV           if set, write results/<name>-<policy>.env.txt (pods, nodes,
 #                        regions, image digests) with gpu/record-env.sh after the run
 # Results go to results/<name>-<policy>.csv (per request) and
@@ -29,13 +29,13 @@ if [[ -n "${LOADGEN_CPU:-}" ]]; then
             limits: {cpu: \"$LOADGEN_CPU\", memory: 1Gi}"
 fi
 affinity=""
-if [[ -n "${LOADGEN_REGION:-}" ]]; then
+if [[ -n "${LOADGEN_ZONE:-}" ]]; then
   affinity="      affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - {key: topology.kubernetes.io/region, operator: In, values: [\"$LOADGEN_REGION\"]}"
+                  - {key: topology.kubernetes.io/zone, operator: In, values: [\"$LOADGEN_ZONE\"]}"
 fi
 echo "kubectl context: $(kubectl config current-context)" >&2
 

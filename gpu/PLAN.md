@@ -8,7 +8,7 @@ The CPU experiment showed that cache-aware routing raises the prefix cache hit r
 
 These choices are part of the setup. If GPU and CPU numbers differ, they are the first things to check.
 
-- **Placement.** All vLLM replicas, the router and the load generator run in one region, `us-central`, and every replica is an NVIDIA A10. In the smoke test, replicas landed in Nebraska and Massachusetts with the router in California. With a median time to first token around 0.1s, a cross-country round trip is a large and replica-dependent share of the measurement. The CPU run had all pods on one machine. If `us-central` can't be scheduled, the fallback region is `us-east` (also A10). If one region proves impossible, the fallback is to measure the router-to-replica round-trip time separately and report time to first token with and without it. Cross-country and same-region replicas are never mixed in one result. Every run records each pod's node and region in `results/<name>-<policy>.env.txt`.
+- **Placement.** All vLLM replicas, the router and the load generator run in one zone, `unl` (University of Nebraska–Lincoln, region `us-central`), and every replica is an NVIDIA A10. Region alone was too coarse, since `us-central` spans several states and the router first landed in South Dakota. In the smoke test, replicas landed in Nebraska and Massachusetts with the router in California. With a median time to first token around 0.1s, a cross-country round trip is a large and replica-dependent share of the measurement. The CPU run had all pods on one machine. If `unl` can't be scheduled, the fallback is an A10 zone in `us-east`. If one zone proves impossible, the fallback is to measure the router-to-replica round-trip time separately and report time to first token with and without it. Cross-country and same-region replicas are never mixed in one result. Every run records each pod's node, zone and region in `results/<name>-<policy>.env.txt`.
 - **Router table size.** `CHUNKS_PER_BACKEND=1300` is kept from the CPU run so the router is identical. It was sized assuming about 4 characters per token (1300 × 128 characters ≈ 43k tokens), but this workload measures about 7.3 characters of message text per prompt token (from the `final` CSVs and token counters), so the table remembers roughly 23k tokens' worth per replica, about half the vLLM cache. This applies equally to the CPU and GPU runs. A recalculated value (about 2,500) would be a separate, labeled experiment.
 - **Model and hardware.** Qwen2.5-7B-Instruct in bf16 on one A10 per replica, instead of Qwen2.5-0.5B-Instruct on 4 CPU cores. Same tokenizer and chat template, so the same workload produces the same token counts.
 - **KV cache.** Capped to the CPU run's capacity in tokens (see below).
@@ -20,7 +20,7 @@ From `kubectl get resourcequota,limitrange` in the namespace and `kubectl get no
 
 - **A100, H100, H200 and GH200 are not available by default.** The namespace has quotas of 0 for each, except for pods in the preemptible `opportunistic` priority classes, which are a poor fit for timed runs. A100 access can be requested with Nautilus's A100 access request form. An A10 fits this experiment, so the plan doesn't depend on it.
 - **Other GPUs (`nvidia.com/gpu`) have no namespace quota**, but the cluster is busy. On 2026-12-08 every unreserved L40 (6 nodes in us-west) and most A10s were in use.
-- **Unreserved A10 capacity.** `us-central` has 143 A10s on 18 nodes and `us-east` 120 on 15 nodes.
+- **Unreserved A10 capacity.** `us-central` has 143 A10s on 18 nodes, all in zone `unl`, and `us-east` has 120 on 15 nodes.
 - **Containers without explicit resources get 100m CPU and 1Gi memory** (the namespace LimitRange). Every pod here sets its own.
 
 ## Cluster policies that shape the manifests
@@ -45,7 +45,7 @@ What this means here.
 
 | | CPU run (done) | GPU run |
 |---|---|---|
-| Hardware | Apple Silicon Mac, 4 CPU cores per replica | 1 NVIDIA A10 (24GB) per replica, us-central |
+| Hardware | Apple Silicon Mac, 4 CPU cores per replica | 1 NVIDIA A10 (24GB) per replica, zone unl (us-central) |
 | Cluster | kind, single node | NRP Nautilus |
 | vLLM | `vllm/vllm-openai-cpu:v0.31.0-arm64` | `vllm/vllm-openai:v0.31.0`, digest `sha256:c1c9f6fd…` |
 | Model | Qwen2.5-0.5B-Instruct, fp16 | Qwen2.5-7B-Instruct, bf16 |
@@ -77,7 +77,7 @@ kubectl create -f gpu/vllm-job.yaml
 kubectl wait --for=condition=Ready pod -l app=vllm --timeout=30m
 
 export LOADGEN_IMAGE=ghcr.io/akshitha-nagaraj/vllm-loadgen:b978c18@sha256:5b36b181f77f0bf1fa6543c4e09eab745d57080db1b21cb4e43036b900ddaaa5
-export LOADGEN_PULL_POLICY=IfNotPresent LOADGEN_CPU=1 LOADGEN_REGION=us-central RECORD_ENV=1
+export LOADGEN_PULL_POLICY=IfNotPresent LOADGEN_CPU=1 LOADGEN_ZONE=unl RECORD_ENV=1
 ./run-experiment.sh round_robin gpu2r-n64-rep1 \
   MODEL=Qwen/Qwen2.5-7B-Instruct VLLM_HOST=vllm SEED=1 N_SYSTEM_PROMPTS=64 \
   SESSION_RATE=<from G0> DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
