@@ -1,3 +1,7 @@
 # Model weights and caches downloaded at runtime (~1GB, not source)
 hf-cache/
 .DS_Store
+# Python and tool caches
+__pycache__/
+.pytest_cache/
+.ruff_cache/
