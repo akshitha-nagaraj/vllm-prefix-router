@@ -1,0 +1,19 @@
+2026-12-09T21:35:05Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-09T21:35:35Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-09T23:46:55Z 1 of 2 replicas ready; waiting up to 1800s for the rest
+2026-12-10T00:17:04Z only 0 of 2 replicas ready 1800s after the first; giving up
+2026-12-10T00:17:24Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-10T02:04:20Z 1 of 2 replicas ready; waiting up to 1800s for the rest
+2026-12-10T08:52:39Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-10T15:49:31Z all 2 replicas ready
+2026-12-10T15:49:31Z run gpucalib-rate1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=1 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T15:51:38Z done gpucalib-rate1-round_robin: requests: 345 ok: 345  per replica: {'10.244.99.254:8000': 173, '10.244.99.254:8001': 172} prefix cache hit rate: 86.1% overall, 10.244.99.254:8000 86.4%, 10.244.99.254:8001 85.8% 
+2026-12-10T15:52:38Z run gpucalib-rate2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=2 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T15:54:46Z done gpucalib-rate2-round_robin: requests: 702 ok: 702  per replica: {'10.244.99.254:8000': 351, '10.244.99.254:8001': 351} prefix cache hit rate: 87.0% overall, 10.244.99.254:8000 86.9%, 10.244.99.254:8001 87.0% 
+2026-12-10T15:55:47Z run gpucalib-rate4-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=4 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T15:58:07Z done gpucalib-rate4-round_robin: requests: 1473 ok: 1473  per replica: {'10.244.99.254:8000': 737, '10.244.99.254:8001': 736} prefix cache hit rate: 87.6% overall, 10.244.99.254:8000 87.4%, 10.244.99.254:8001 87.8% 
+2026-12-10T15:59:07Z run gpucalib-rate8-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=8 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T16:01:20Z done gpucalib-rate8-round_robin: requests: 2958 ok: 2958  per replica: {'10.244.99.254:8000': 1479, '10.244.99.254:8001': 1479} prefix cache hit rate: 87.7% overall, 10.244.99.254:8000 87.7%, 10.244.99.254:8001 87.6% 
+2026-12-10T16:02:20Z run gpucalib-rate16-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T16:04:33Z done gpucalib-rate16-round_robin: requests: 5748 ok: 5748  per replica: {'10.244.99.254:8000': 2874, '10.244.99.254:8001': 2874} prefix cache hit rate: 87.9% overall, 10.244.99.254:8000 88.0%, 10.244.99.254:8001 87.8% 
+2026-12-10T16:04:33Z sweep /runs/gpucalib.txt finished

@@ -109,3 +109,20 @@ A pipeline check on NRP Nautilus, not a result. Round-robin, 2 replicas of Qwen2
 - **Placement was cross-country.** One replica ran in us-central (Nebraska), the other in us-east (Massachusetts), and the router in us-west. This is why later GPU runs pin every pod to one zone. Its latencies are not comparable to anything and should not be reported.
 - **What it confirmed.** vLLM reported a KV cache of 43,680 tokens per replica, matching the CPU run's capacity. All 156 requests succeeded, split 78/78. The cache counters work, and queries equal prompt tokens, so hit rate means the same thing as on CPU.
 - **The env file was recorded before the per-run format.** The namespace was redacted from it afterwards.
+
+## GPU calibration (`gpucalib-*`)
+
+Round-robin, 2 replicas of Qwen2.5-7B-Instruct, one pod with 2 NVIDIA A10s on one node in zone unl, routers and load generator in the same zone. Same workload as `calib8-*` (4 system prompts, 3 turns, 2s think time, 8-token replies), 120 seconds per run, on 2026-12-10.
+
+| Sessions/s | Requests | TTFT p50 | TTFT p95 | Total p50 | Total p95 | Hit rate |
+|---|---|---|---|---|---|---|
+| 1 | 345 | 0.055s | 0.135s | 0.286s | 0.371s | 86.1% |
+| 2 | 702 | 0.063s | 0.128s | 0.299s | 0.366s | 87.0% |
+| 4 | 1,473 | 0.103s | 0.126s | 0.340s | 0.369s | 87.6% |
+| 8 | 2,958 | 0.112s | 0.141s | 0.360s | 0.404s | 87.7% |
+| 16 | 5,748 | 0.132s | 0.184s | 0.415s | 0.504s | 87.9% |
+
+- **No knee yet.** Latency rises slowly up to 16 sessions/s, 10 times the CPU knee (between 0.8 and 1.6), with no jump like the one on CPU. Every request succeeded and the two replicas split the load evenly. Finding the knee needs higher rates (`gpu/runs/gpucalib2.txt`).
+- **The load generator may limit the higher rates.** It is one Python process on 1 CPU, and at 16 sessions/s it already sends about 48 requests per second. Its CPU use was not measured. If it saturates, latency would rise because of the client, not the replicas.
+- **Hit rate is higher than on CPU** (about 87% against about 75% for `calib8-*`). Not explained yet.
+- **Usage over the session.** CPU peaked at 2.8 of the 8 cores requested (median 0.3). Memory stayed near 21.7GB of 40Gi, of which only 5.4GB could not be reclaimed. Both GPUs reached 100% utilization during runs.

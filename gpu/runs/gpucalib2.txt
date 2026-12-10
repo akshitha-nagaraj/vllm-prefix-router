@@ -1,0 +1,4 @@
+# G0 calibration, part 2: gpucalib-* found no knee up to 16 sessions/s.
+round_robin gpucalib-rate32 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=32 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+round_robin gpucalib-rate64 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=64 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+round_robin gpucalib-rate128 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=128 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
