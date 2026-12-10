@@ -122,7 +122,7 @@ Round-robin, 2 replicas of Qwen2.5-7B-Instruct, one pod with 2 NVIDIA A10s on on
 | 8 | 2,958 | 0.112s | 0.141s | 0.360s | 0.404s | 87.7% |
 | 16 | 5,748 | 0.132s | 0.184s | 0.415s | 0.504s | 87.9% |
 
-- **No knee yet.** Latency rises slowly up to 16 sessions/s, 10 times the CPU knee (between 0.8 and 1.6), with no jump like the one on CPU. Every request succeeded and the two replicas split the load evenly. Finding the knee needs higher rates (`gpu/runs/gpucalib2.txt`).
+- **No knee yet.** Latency rises slowly up to 16 sessions/s, 10 to 20 times the CPU knee (between 0.8 and 1.6 sessions/s), with no jump like the one on CPU. Every request succeeded and the two replicas split the load evenly. Finding the knee needs higher rates (`gpu/runs/gpucalib2.txt`).
 - **The load generator may limit the higher rates.** It is one Python process on 1 CPU, and at 16 sessions/s it already sends about 48 requests per second. Its CPU use was not measured. If it saturates, latency would rise because of the client, not the replicas.
 - **Hit rate is higher than on CPU** (about 87% against about 75% for `calib8-*`). Not explained yet.
 - **Usage over the session.** CPU peaked at 2.8 of the 8 cores requested (median 0.3). Memory stayed near 21.7GB of 40Gi, of which only 5.4GB could not be reclaimed. Both GPUs reached 100% utilization during runs.
