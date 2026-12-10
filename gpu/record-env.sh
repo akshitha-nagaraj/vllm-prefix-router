@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Record where and on what a session ran: every vLLM replica, router and sweep
-# pod, each with its node, zone, region and image digest, plus (for vLLM) the
+# Record where and on what a session ran: the vLLM pod (all replicas), router
+# and sweep pods, each with its node, zone, region and image digest, plus (for vLLM) the
 # GPU, versions, KV cache size and measured usage from its log.
 #
 #   ./gpu/record-env.sh <output file>
@@ -34,14 +34,16 @@ pod_info() {
     log=$(kubectl logs "$pod" -c vllm 2>/dev/null || true)
     # GPU and versions (printed by vllm-run.sh), the KV cache vLLM actually
     # allocated, load time, why it stopped.
-    grep -E '^=== (gpu|versions|stopped)|GPU KV cache size|Model loading took' <<<"$log" | sed 's/^.*\] //' || true
+    # Replica lines keep their "[port]" prefix; vLLM's own log prefix is dropped.
+    grep -E '^=== (env|gpu|versions|stopped|error|a replica)|GPU KV cache size|Model loading took' <<<"$log" \
+      | sed -E 's/^(\[80[0-9][0-9]\] ).*\] /\1/' || true
     # Peak usage over the session, from the usage lines idle_exit.py prints.
     python3 -c '
 import re, sys
 rows = [dict(re.findall(r"(\w+)=(\d+)", l)) for l in sys.stdin if l.startswith("=== usage")]
-for k in ["cpu_millicores", "memory_mib", "gpu_util_pct", "gpu_mem_mib"]:
+for k in dict.fromkeys(k for r in rows for k in r):
     v = [int(r[k]) for r in rows if k in r]
-    if v: print(f"usage_{k}: max={max(v)} median={sorted(v)[len(v)//2]} samples={len(v)}")
+    print(f"usage_{k}: max={max(v)} median={sorted(v)[len(v)//2]} samples={len(v)}")
 ' <<<"$log"
   done
   for pod in $(kubectl get pods -l app=router -o name) $(kubectl get pods -l app=sweep -o name); do

@@ -19,7 +19,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 BACKEND_HOST = os.environ.get("BACKEND_HOST", "vllm.default.svc.cluster.local")
-BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8000"))
+# Ports vLLM listens on in each pod. One per replica: on the GPU cluster one pod
+# runs a vLLM server per GPU, on ports 8000, 8001, ... (see gpu/vllm-job.yaml).
+BACKEND_PORTS = [int(p) for p in os.environ.get("BACKEND_PORTS", "8000").split(",") if p.strip()]
 REFRESH_SECONDS = float(os.environ.get("REFRESH_SECONDS", "2"))
 POLICY = os.environ.get("POLICY", "round_robin")
 # Prompts are matched in chunks of this many characters. vLLM caches in blocks of
@@ -144,8 +146,13 @@ class Hybrid(CacheAware):
 
 POLICIES = {"round_robin": RoundRobin, "cache_aware": CacheAware, "hybrid": Hybrid}
 policy = POLICIES[POLICY]()
-backends: list[str] = []  # IPs of ready vLLM pods, kept sorted for a stable order
+backends: list[str] = []  # "ip:port" of each vLLM replica, in a stable order
 in_flight: dict[str, int] = {}  # requests sent to each backend and not yet finished
+
+
+def replica_addresses(ips: list[str]) -> list[str]:
+    """Every replica as "ip:port": each pod IP with each port, IPs in sorted order."""
+    return [f"{ip}:{port}" for ip in sorted(ips) for port in BACKEND_PORTS]
 
 
 async def refresh_backends():
@@ -155,8 +162,8 @@ async def refresh_backends():
     loop = asyncio.get_running_loop()
     while True:
         try:
-            infos = await loop.getaddrinfo(BACKEND_HOST, BACKEND_PORT, type=socket.SOCK_STREAM)
-            found = sorted({info[4][0] for info in infos})
+            infos = await loop.getaddrinfo(BACKEND_HOST, BACKEND_PORTS[0], type=socket.SOCK_STREAM)
+            found = replica_addresses(list({info[4][0] for info in infos}))
         except socket.gaierror:
             found = []  # no ready pods: the name doesn't resolve at all
         if found != backends:
@@ -214,7 +221,7 @@ async def proxy(path: str, request: Request):
     backend = policy.choose(backends, body, in_flight)
     upstream = client.build_request(
         "POST",
-        f"http://{backend}:{BACKEND_PORT}/v1/{path}",
+        f"http://{backend}/v1/{path}",
         content=body,
         headers={"content-type": request.headers.get("content-type", "application/json")},
     )

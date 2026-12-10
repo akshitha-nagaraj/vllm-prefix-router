@@ -59,9 +59,9 @@ for csv in "$tmp"/*.csv; do
   [[ -e $csv ]] || continue
   run=$(basename "$csv" .csv)
   [[ -e results/$run.csv ]] && continue
-  # The run's replica IPs must belong to this session's vLLM pods; otherwise the
+  # The run's replicas (ip:port) must be in this session's vLLM pod; otherwise the
   # env record would describe the wrong machines.
-  run_ips=$(python3 -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["replicas"]))' \
+  run_ips=$(python3 -c 'import json, sys; print("\n".join(r.rsplit(":", 1)[0] for r in json.load(open(sys.argv[1]))["replicas"]))' \
     "$tmp/$run.metrics.json" | sort -u)
   if [[ -n $(comm -23 <(echo "$run_ips") <(echo "$pod_ips")) ]]; then
     echo "skipping $run: its replicas ($run_ips) are not this session's pods" >&2

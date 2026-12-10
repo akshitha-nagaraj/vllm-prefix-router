@@ -227,3 +227,27 @@ def test_reset_empties_the_routing_table(monkeypatch):
     reply = asyncio.run(router.reset())
     assert reply["policy"] == "CacheAware"
     assert isinstance(router.policy, router.CacheAware) and not router.policy.table
+
+
+# --- replica addresses ----------------------------------------------------------
+
+
+def test_one_port_gives_one_replica_per_pod(monkeypatch):
+    monkeypatch.setattr(router, "BACKEND_PORTS", [8000])
+    assert router.replica_addresses([B, A]) == [f"{A}:8000", f"{B}:8000"]
+
+
+def test_several_ports_give_one_replica_per_port(monkeypatch):
+    # One GPU pod running a vLLM server per GPU: each port is its own replica.
+    monkeypatch.setattr(router, "BACKEND_PORTS", [8000, 8001])
+    assert router.replica_addresses([A]) == [f"{A}:8000", f"{A}:8001"]
+
+
+def test_replicas_in_one_pod_keep_separate_caches(monkeypatch):
+    monkeypatch.setattr(router, "BACKEND_PORTS", [8000, 8001])
+    r0, r1 = router.replica_addresses([A])
+    policy = router.CacheAware()
+    first = policy.choose([r0, r1], chat(text("p", 4)), {})
+    other = policy.choose([r0, r1], chat(text("q", 4)), {first: 1})
+    assert {first, other} == {r0, r1}
+    assert policy.choose([r0, r1], chat(text("p", 4), "follow-up"), {first: 5}) == first

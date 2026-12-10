@@ -48,6 +48,8 @@ spec:
               value: round_robin
             - name: BACKEND_HOST # short name resolves within the pod's own namespace
               value: vllm
+            - name: BACKEND_PORTS # one replica per port in the vLLM pod; set by start-session.sh
+              value: "8000,8001"
             - name: CHUNKS_PER_BACKEND # same as the CPU runs; see PLAN.md
               value: "1300"
           ports:
@@ -110,6 +112,8 @@ spec:
               value: cache_aware
             - name: BACKEND_HOST # short name resolves within the pod's own namespace
               value: vllm
+            - name: BACKEND_PORTS # one replica per port in the vLLM pod; set by start-session.sh
+              value: "8000,8001"
             - name: CHUNKS_PER_BACKEND # same as the CPU runs; see PLAN.md
               value: "1300"
           ports:
@@ -172,6 +176,8 @@ spec:
               value: hybrid
             - name: BACKEND_HOST # short name resolves within the pod's own namespace
               value: vllm
+            - name: BACKEND_PORTS # one replica per port in the vLLM pod; set by start-session.sh
+              value: "8000,8001"
             - name: CHUNKS_PER_BACKEND # same as the CPU runs; see PLAN.md
               value: "1300"
           ports:

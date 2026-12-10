@@ -1,18 +1,21 @@
-"""Stop vLLM once it has been idle too long, so an idle replica frees its GPU.
+"""Stop the vLLM replicas once they have been idle too long, so they free their GPUs.
 
-    python3 idle_exit.py <vllm pid>
+    python3 idle_exit.py <pid of replica 0> <pid of replica 1> ...
 
-Polls vLLM's /metrics. Activity means a finished request since the last poll,
-or a request running or waiting. vLLM is stopped (SIGTERM) when:
-  - it has served no request at all for FIRST_REQUEST_TIMEOUT seconds after
-    becoming ready (the sweep never came, or the other replica never got a GPU), or
-  - it has served requests before, then seen none for IDLE_TIMEOUT seconds
+Replica i listens on port 8000+i (see vllm-run.sh). Polls every replica's
+/metrics. Activity means a finished request since the last poll, or a request
+running or waiting, on any replica. All replicas are stopped (SIGTERM) when:
+  - none has served a request FIRST_REQUEST_TIMEOUT seconds after all became
+    ready (the sweep never came), or
+  - they have served requests before, then seen none for IDLE_TIMEOUT seconds
     (the sweep finished or died).
 Before stopping, it writes the reason to /tmp/idle-exit for vllm-run.sh.
 
 It also prints a "=== usage" line about every USAGE_SECONDS with the container's
-CPU and memory (from cgroup v2) and the GPU's utilization and memory, so requests
-can be sized from measurements without anyone running kubectl top.
+CPU and memory (from cgroup v2) and each GPU's utilization and memory, so requests
+can be sized from measurements without anyone running kubectl top. memory_mib
+includes page cache (the weights read from disk), which the kernel can reclaim;
+anon_mib is the part it cannot.
 """
 
 import os
@@ -23,8 +26,8 @@ import sys
 import time
 import urllib.request
 
-PID = int(sys.argv[1])
-URL = os.environ.get("IDLE_METRICS_URL", "http://localhost:8000/metrics")
+PIDS = [int(p) for p in sys.argv[1:]]
+URLS = [f"http://localhost:{8000 + i}/metrics" for i in range(len(PIDS))]
 POLL = float(os.environ.get("IDLE_POLL_SECONDS", "15"))
 IDLE_TIMEOUT = float(os.environ.get("IDLE_TIMEOUT", "600"))
 FIRST_REQUEST_TIMEOUT = float(os.environ.get("FIRST_REQUEST_TIMEOUT", "1800"))
@@ -50,30 +53,39 @@ def usage_line(cpu_m: float | None) -> str:
     try:
         with open(f"{CGROUP}/memory.current") as f:
             mem = f"{int(f.read()) / 2**20:.0f}"
-    except OSError:
-        mem = "?"
+        with open(f"{CGROUP}/memory.stat") as f:
+            anon_bytes = int(re.search(r"^anon (\d+)", f.read(), re.M).group(1))
+        anon = f"{anon_bytes / 2**20:.0f}"
+    except (OSError, AttributeError):
+        mem = anon = "?"
     try:
-        gpu = subprocess.run(
+        rows = subprocess.run(
             ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=10).stdout.strip().replace(", ", " gpu_mem_mib=")
-    except (OSError, subprocess.SubprocessError):
-        gpu = "? gpu_mem_mib=?"
+            capture_output=True, text=True, timeout=10).stdout.split("\n")
+        gpus = [r.split(", ") for r in rows if r.strip()]
+        gpu = " ".join(f"gpu{i}_util_pct={u} gpu{i}_mem_mib={m}" for i, (u, m) in enumerate(gpus))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        gpu = "gpu=?"
     cpu = "?" if cpu_m is None else f"{cpu_m:.0f}"
-    return f"=== usage cpu_millicores={cpu} memory_mib={mem} gpu_util_pct={gpu}"
+    return f"=== usage cpu_millicores={cpu} memory_mib={mem} anon_mib={anon} {gpu}"
 
 
 def stop(reason: str):
     with open(MARKER, "w") as f:
         f.write(reason + "\n")
-    print(f"idle_exit: {reason}; stopping vLLM", flush=True)
-    os.kill(PID, signal.SIGTERM)
+    print(f"idle_exit: {reason}; stopping all replicas", flush=True)
+    for pid in PIDS:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
     sys.exit(0)
 
 
 def main():
-    ready_at = None  # when /metrics first answered
+    ready_at = None  # when every replica's /metrics first answered
     last_active = None  # last poll that saw activity
-    served = None  # finished requests at the previous poll
+    served = None  # finished requests (all replicas) at the previous poll
     last_usage, last_cpu = time.monotonic(), cpu_usec()
     while True:
         time.sleep(POLL)
@@ -84,17 +96,18 @@ def main():
             print(usage_line(cpu_m), flush=True)
             last_usage, last_cpu = now, cpu
         try:
-            os.kill(PID, 0)
+            for pid in PIDS:
+                os.kill(pid, 0)
         except ProcessLookupError:
-            return  # vLLM already exited on its own
+            return  # a replica exited on its own; vllm-run.sh stops the rest
         try:
-            text = urllib.request.urlopen(URL, timeout=10).read().decode()
+            texts = [urllib.request.urlopen(url, timeout=10).read().decode() for url in URLS]
         except OSError:
             continue  # still loading the model
         now = time.monotonic()
         ready_at = ready_at or now
-        done = metric(text, "request_success_total")
-        busy = metric(text, "num_requests_running") + metric(text, "num_requests_waiting")
+        done = sum(metric(t, "request_success_total") for t in texts)
+        busy = sum(metric(t, "num_requests_running") + metric(t, "num_requests_waiting") for t in texts)
         if busy > 0 or done > (served if served is not None else 0):
             last_active = now
         served = done

@@ -28,6 +28,8 @@ import httpx
 
 ROUTER_URL = os.environ.get("ROUTER_URL", "http://router:8080")
 VLLM_HOST = os.environ.get("VLLM_HOST", "vllm.default.svc.cluster.local")
+# Ports of the replicas in each vLLM pod (one per GPU on the GPU cluster).
+VLLM_PORTS = [int(p) for p in os.environ.get("VLLM_PORTS", "8000").split(",") if p.strip()]
 MODEL = os.environ.get("MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
 
 SESSION_RATE = float(os.environ.get("SESSION_RATE", "0.2"))  # new sessions per second
@@ -54,16 +56,17 @@ def text(rng: random.Random, chars: int) -> str:
     return " ".join(out)
 
 
-async def replica_ips() -> list[str]:
-    infos = await asyncio.get_running_loop().getaddrinfo(VLLM_HOST, 8000, type=socket.SOCK_STREAM)
-    return sorted({info[4][0] for info in infos})
+async def replica_addresses() -> list[str]:
+    """Every replica as "ip:port", in the same order as the router's list."""
+    infos = await asyncio.get_running_loop().getaddrinfo(VLLM_HOST, VLLM_PORTS[0], type=socket.SOCK_STREAM)
+    return [f"{ip}:{port}" for ip in sorted({info[4][0] for info in infos}) for port in VLLM_PORTS]
 
 
 async def warmup(client: httpx.AsyncClient, ips: list[str]):
     """Send one small request straight to every replica: a replica's first request
     is far slower than later ones and would distort the measurements."""
     await asyncio.gather(*(
-        client.post(f"http://{ip}:8000/v1/completions",
+        client.post(f"http://{ip}/v1/completions",
                     json={"model": MODEL, "prompt": "warmup", "max_tokens": 4})
         for ip in ips
     ))
@@ -77,7 +80,7 @@ COUNTERS = ["prefix_cache_queries_total", "prefix_cache_hits_total", "prompt_tok
 async def read_counters(client: httpx.AsyncClient, ips: list[str]) -> dict[str, dict[str, float]]:
     """Each replica's cumulative counters, summed over label sets."""
     async def one(ip):
-        text = (await client.get(f"http://{ip}:8000/metrics")).text
+        text = (await client.get(f"http://{ip}/metrics")).text
         return {
             name: sum(float(v) for v in re.findall(rf"^vllm:{name}(?:{{[^}}]*}})? (\S+)$", text, re.M))
             for name in COUNTERS
@@ -164,7 +167,7 @@ async def main():
                       for i in range(N_SYSTEM_PROMPTS)]
     rows: list[dict] = []
     async with httpx.AsyncClient(timeout=600, limits=httpx.Limits(max_connections=None)) as client:
-        ips = await replica_ips()
+        ips = await replica_addresses()
         await warmup(client, ips)
         before = await read_counters(client, ips)
         t0 = time.perf_counter()

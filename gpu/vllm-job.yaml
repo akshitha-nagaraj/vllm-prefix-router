@@ -1,12 +1,20 @@
 # GPU vLLM replicas for NRP Nautilus. GPU version of ../vllm-deployment.yaml.
 #
 # A Job, not a Deployment. Nautilus does not allow Deployments to request GPUs.
-# gpu/start-session.sh creates it together with the sweep Job (gpu/sweep-job.yaml).
-# parallelism = number of replicas. Each replica runs vLLM through
-# gpu/scripts/vllm-run.sh, which stops it once it has been idle for 10 minutes
-# (or has had no request 30 minutes after becoming ready). So when the sweep
-# finishes, fails, or never starts, the GPUs are released without anyone running
-# kubectl, and a sleeping laptop can no longer leave GPUs idle for hours.
+# gpu/start-session.sh creates it together with the sweep Job (gpu/sweep-job.yaml),
+# filling in N_REPLICAS and the sizes that depend on it (the ALL-CAPS placeholders).
+#
+# One pod holds every replica: it requests N_REPLICAS GPUs on one node and
+# gpu/scripts/vllm-run.sh starts one `vllm serve` per GPU, replica i on GPU i and
+# port 8000+i. With one pod per replica, the GPUs came free hours apart on a busy
+# day (2026-12-09), so the first replica sat idle waiting for the second. One pod
+# starts all replicas together or not at all, and puts them on the same node,
+# with the same driver and the same network distance to the router. Each replica
+# still has its own GPU, KV cache and process, as in the CPU run.
+#
+# vllm-run.sh stops all replicas once they have been idle for 10 minutes (or have
+# had no request 30 minutes after becoming ready). So when the sweep finishes,
+# fails, or never starts, the GPUs are released without anyone running kubectl.
 #
 # Differences from the CPU deployment, and why:
 # - CUDA image instead of the arm64 CPU image (same vLLM version, v0.31.0).
@@ -24,8 +32,8 @@ kind: Job
 metadata:
   name: vllm
 spec:
-  parallelism: 2 # number of replicas; 4 for experiment G2
-  completions: 2 # keep equal to parallelism
+  parallelism: 1 # one pod holding all the replicas
+  completions: 1
   backoffLimit: 0 # a crashed replica should stop the session, not restart silently
   # Backstop only (the idle stop above is what normally ends a session). Counted
   # from Job creation, including time spent waiting for GPUs, which took 4 hours
@@ -41,8 +49,8 @@ spec:
     spec:
       restartPolicy: Never
       affinity:
-        # Placement is part of the experimental setup. Every replica, the router
-        # and the load generator run in one zone (unl, University of Nebraska-
+        # Placement is part of the experimental setup. Every replica (one node),
+        # the routers and the load generator run in one zone (unl, University of Nebraska-
         # Lincoln, in region us-central), so network distance is small and the
         # same for every replica. All replicas are A10s: unl holds all 143
         # unreserved A10s in us-central (18 nodes, 2026-12-08). Fallback: an
@@ -77,7 +85,7 @@ spec:
         - name: vllm
           # v0.31.0, pinned by digest (multi-arch index; amd64 = sha256:a4a4c043...).
           image: vllm/vllm-openai:v0.31.0@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3
-          command: [bash, /scripts/vllm-run.sh] # runs `vllm serve` with the args below
+          command: [bash, /scripts/vllm-run.sh] # one `vllm serve` per GPU, with the args below
           args:
             - --model=Qwen/Qwen2.5-7B-Instruct
             - --dtype=bfloat16
@@ -96,33 +104,42 @@ spec:
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
             - name: POD_IP # matches the replica IPs in each run's metrics.json
               valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: N_REPLICAS # vllm-run.sh checks it against the GPUs it sees
+              value: "N_REPLICAS"
           ports:
-            - containerPort: 8000
+            - containerPort: 8000 # replica i listens on 8000+i
           resources:
             # Nautilus flags pods whose use is outside 20-200% of requested CPU or
             # 20-150% of requested memory, and wants limits within 20% of requests.
-            # Requests equal limits. Revisit after G0 using the namespace dashboard.
+            # Requests equal limits. Per replica: 1 GPU, 4 CPUs, 20Gi memory (an idle
+            # replica measured 16.3GB on 2026-12-09, page cache included, against
+            # the earlier 16Gi), and 5Gi of disk for its compile cache on top of
+            # one shared copy of the weights. Revisit after G0 from the usage lines.
             requests:
-              cpu: "4"
-              memory: 16Gi
-              nvidia.com/gpu: 1
-              ephemeral-storage: 25Gi # weights (~15GB) plus compile caches
+              cpu: "CPU_TOTAL"
+              memory: MEMORY_TOTAL
+              nvidia.com/gpu: N_REPLICAS
+              ephemeral-storage: DISK_TOTAL
             limits:
-              cpu: "4"
-              memory: 16Gi
-              nvidia.com/gpu: 1
-              ephemeral-storage: 25Gi
+              cpu: "CPU_TOTAL"
+              memory: MEMORY_TOTAL
+              nvidia.com/gpu: N_REPLICAS
+              ephemeral-storage: DISK_TOTAL
+          # Both probes pass only when every replica answers /health, so the pod
+          # (and with it the Service's DNS name) is ready only with all replicas.
           startupProbe:
-            httpGet:
-              path: /health
-              port: 8000
+            exec: &all-replicas-healthy
+              command:
+                - python3
+                - -c
+                - "import os, urllib.request as u; [u.urlopen(f'http://localhost:{8000 + i}/health', timeout=3) for i in range(int(os.environ['N_REPLICAS']))]"
             periodSeconds: 10
+            timeoutSeconds: 10
             failureThreshold: 90 # model load + torch.compile + CUDA graph capture (15 min)
           readinessProbe:
-            httpGet:
-              path: /health
-              port: 8000
+            exec: *all-replicas-healthy
             periodSeconds: 5
+            timeoutSeconds: 10
           volumeMounts:
             - name: shm
               mountPath: /dev/shm

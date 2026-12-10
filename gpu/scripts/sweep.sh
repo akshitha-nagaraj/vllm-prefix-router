@@ -17,27 +17,32 @@ RUNS=${RUNS:?path to a runs file}
 OUT=${OUT:-/results}
 VLLM_HOST=${VLLM_HOST:-vllm}
 REPLICAS=${REPLICAS:?number of vLLM replicas}
+# One vLLM pod serves all replicas, replica i on port 8000+i (see vllm-run.sh).
+VLLM_PORTS=8000; for ((i = 1; i < REPLICAS; i++)); do VLLM_PORTS+=",$((8000 + i))"; done
+export VLLM_PORTS
 PAUSE=${PAUSE:-60}                  # seconds between runs, as on kind
 # Once the first replica is ready, give up if the rest aren't ready this many
-# seconds later. Before that, wait as long as it takes to get GPUs (hours, on a
-# busy day): the Job's own deadline bounds it, and waiting costs no GPU.
+# seconds later (they start together, so this only catches a broken replica).
+# Before that, wait as long as it takes to get GPUs (hours, on a busy day): the
+# Job's own deadline bounds it, and waiting costs no GPU.
 READY_TIMEOUT=${READY_TIMEOUT:-1800}
 mkdir -p "$OUT"
 
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/sweep.log"; }
 
-# Number of vLLM replicas that resolve and answer /health.
+# Number of vLLM replicas (pod IP and port) that answer /health.
 ready_replicas() {
-  python3 - "$VLLM_HOST" <<'EOF'
+  python3 - "$VLLM_HOST" "$VLLM_PORTS" <<'EOF'
 import socket, sys, httpx
+ports = sys.argv[2].split(",")
 try:
-    ips = sorted({i[4][0] for i in socket.getaddrinfo(sys.argv[1], 8000, type=socket.SOCK_STREAM)})
+    ips = {i[4][0] for i in socket.getaddrinfo(sys.argv[1], 8000, type=socket.SOCK_STREAM)}
 except socket.gaierror:
-    ips = []
+    ips = set()
 ok = 0
-for ip in ips:
+for addr in (f"{ip}:{port}" for ip in ips for port in ports):
     try:
-        ok += httpx.get(f"http://{ip}:8000/health", timeout=5).status_code == 200
+        ok += httpx.get(f"http://{addr}/health", timeout=5).status_code == 200
     except httpx.HTTPError:
         pass
 print(ok)
