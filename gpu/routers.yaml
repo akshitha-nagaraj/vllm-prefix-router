@@ -40,8 +40,9 @@ spec:
                     values: [unl]
       containers:
         - name: router
-          # Tag 57ec036 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint.
-          image: ghcr.io/akshitha-nagaraj/vllm-router:57ec036@sha256:a417a7173902ad738f3d269e11330c2325432fcee292dc19e9025df4480f00db
+          # Tag b9472c9 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint
+          # and ip:port replica addresses (BACKEND_PORTS). Routing logic unchanged.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:b9472c9@sha256:055058a00164d4cfc182f611f2055f3900d289793c03ba96bab1cea0b63d8735
           imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
           env:
             - name: POLICY
@@ -104,8 +105,9 @@ spec:
                     values: [unl]
       containers:
         - name: router
-          # Tag 57ec036 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint.
-          image: ghcr.io/akshitha-nagaraj/vllm-router:57ec036@sha256:a417a7173902ad738f3d269e11330c2325432fcee292dc19e9025df4480f00db
+          # Tag b9472c9 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint
+          # and ip:port replica addresses (BACKEND_PORTS). Routing logic unchanged.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:b9472c9@sha256:055058a00164d4cfc182f611f2055f3900d289793c03ba96bab1cea0b63d8735
           imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
           env:
             - name: POLICY
@@ -168,8 +170,9 @@ spec:
                     values: [unl]
       containers:
         - name: router
-          # Tag 57ec036 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint.
-          image: ghcr.io/akshitha-nagaraj/vllm-router:57ec036@sha256:a417a7173902ad738f3d269e11330c2325432fcee292dc19e9025df4480f00db
+          # Tag b9472c9 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint
+          # and ip:port replica addresses (BACKEND_PORTS). Routing logic unchanged.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:b9472c9@sha256:055058a00164d4cfc182f611f2055f3900d289793c03ba96bab1cea0b63d8735
           imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
           env:
             - name: POLICY
