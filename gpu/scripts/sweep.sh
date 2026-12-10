@@ -30,6 +30,19 @@ mkdir -p "$OUT"
 
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/sweep.log"; }
 
+# CPU used by this container (the load generator) every 5 seconds, in millicores,
+# one number per line, until killed. The load generator is one Python process, so
+# near 1000 it can't send faster and latency would rise because of the client.
+sample_cpu() {
+  local prev now
+  prev=$(sed -n 's/^usage_usec //p' /sys/fs/cgroup/cpu.stat)
+  while sleep 5; do
+    now=$(sed -n 's/^usage_usec //p' /sys/fs/cgroup/cpu.stat)
+    echo $(( (now - prev) / 5000 ))
+    prev=$now
+  done
+}
+
 # Number of vLLM replicas (pod IP and port) that answer /health.
 ready_replicas() {
   python3 - "$VLLM_HOST" "$VLLM_PORTS" <<'EOF'
@@ -88,17 +101,23 @@ while read -r policy name vars; do
     exit 4
   fi
   log "run $name-$policy: $vars"
+  sample_cpu > "$base.cpu" &
+  sampler=$!
   # shellcheck disable=SC2086  # vars is a list of VAR=value words
   if ! env SEED=0 $vars ROUTER_URL="$router" VLLM_HOST="$VLLM_HOST" \
       python3 /app/loadgen.py < /dev/null > "$base.out" 2> "$base.log"; then
     log "load generator failed for $name-$policy (see $base.log); stopping"
     exit 5
   fi
+  kill "$sampler"
+  # Appended to the run's log, which fetch-results.sh copies to results/.
+  sort -n "$base.cpu" | awk '{v[NR] = $1} END {if (NR) printf "loadgen cpu_millicores: max=%d median=%d samples=%d\n", v[NR], v[int((NR + 1) / 2)], NR}' >> "$base.log"
+  rm -f "$base.cpu"
   sed -n '/^---METRICS---$/{n;p;}' "$base.out" > "$base.metrics.json"
   sed -n '/^---CSV---$/,$p' "$base.out" | tail -n +2 > "$base.csv.tmp"
   mv "$base.csv.tmp" "$base.csv" # last, so only a complete run counts as done
   rm "$base.out"
-  log "done $name-$policy: $(grep -E 'hit rate|requests:' "$base.log" | tr '\n' ' ')"
+  log "done $name-$policy: $(grep -E 'hit rate|requests:|loadgen cpu' "$base.log" | tr '\n' ' ')"
 done < "$RUNS"
 
 touch "$OUT/$(basename "$RUNS" .txt).done"

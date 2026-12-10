@@ -42,8 +42,11 @@ spec:
             - {name: VLLM_HOST, value: vllm}
             - {name: PAUSE, value: "60"}
           resources:
-            requests: {cpu: "1", memory: 1Gi}
-            limits: {cpu: "1", memory: 1Gi}
+            # 2 CPUs: the load generator is one Python process (at most 1 core), so the
+            # second core keeps the sweep's own work and the kernel off its core.
+            # sweep.sh logs its CPU use per run ("loadgen cpu_millicores").
+            requests: {cpu: "2", memory: 1Gi}
+            limits: {cpu: "2", memory: 1Gi}
           volumeMounts:
             - {name: scripts, mountPath: /scripts}
             - {name: runs, mountPath: /runs}
