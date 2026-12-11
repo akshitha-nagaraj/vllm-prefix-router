@@ -36,9 +36,9 @@ spec:
   completions: 1
   backoffLimit: 0 # a crashed replica should stop the session, not restart silently
   # Backstop only (the idle stop above is what normally ends a session). Counted
-  # from Job creation, including time spent waiting for GPUs, which took 4 hours
-  # on 2026-12-08, so it is long enough for a 3-hour sweep after a long wait.
-  activeDeadlineSeconds: 43200 # 12 hours
+  # from Job creation, including time spent waiting for GPUs. Two free A10s on
+  # one node took 7 hours on 2026-12-10 and more than 12 hours on 2026-12-11.
+  activeDeadlineSeconds: 86400 # 24 hours
   # Keep the finished pods (and so their logs) for 3 days: gpu/record-env.sh
   # reads the GPU, versions, KV cache size and usage from them after the fact.
   ttlSecondsAfterFinished: 259200

@@ -13,7 +13,7 @@ spec:
   # A retried pod skips the runs it already finished (their CSVs are on the
   # volume), so a pod evicted mid-sweep resumes rather than starting over.
   backoffLimit: 2
-  activeDeadlineSeconds: 43200 # 12 hours, same backstop as the vLLM Job
+  activeDeadlineSeconds: 86400 # 24 hours, same backstop as the vLLM Job
   ttlSecondsAfterFinished: 259200 # keep the pod's log for 3 days
   template:
     metadata:
