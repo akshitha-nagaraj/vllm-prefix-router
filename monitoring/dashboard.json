@@ -1,0 +1,73 @@
+{
+  "uid": "prefix-router",
+  "title": "Prefix-aware routing",
+  "description": "Live view of a load test: cache hit rate, latency, load balance and routing decisions. Rates are over 30s windows, so a 120s run shows its steady state after about 30s.",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "tags": ["vllm", "router"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "A. Prefix cache hit rate",
+      "description": "Share of prompt tokens vLLM served from its prefix cache, overall and per replica. The outcome the routing policy is trying to raise.",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []},
+      "targets": [
+        {"refId": "A", "legendFormat": "all replicas",
+         "expr": "sum(rate(vllm:prefix_cache_hits_total[30s])) / sum(rate(vllm:prefix_cache_queries_total[30s]))"},
+        {"refId": "B", "legendFormat": "{{pod}}",
+         "expr": "sum by (pod) (rate(vllm:prefix_cache_hits_total[30s])) / sum by (pod) (rate(vllm:prefix_cache_queries_total[30s]))"}
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "B. Time to first byte (router view)",
+      "description": "p50 and p95 per replica, from forwarding a request to the first byte back. The cost side: a policy that raises hit rate by piling work on one replica shows up here. Not the load generator's time to first token, which is the benchmark number.",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "legendFormat": "p50 {{backend}}",
+         "expr": "histogram_quantile(0.5, sum by (le, backend) (rate(router_time_to_first_byte_seconds_bucket[30s])))"},
+        {"refId": "B", "legendFormat": "p95 {{backend}}",
+         "expr": "histogram_quantile(0.95, sum by (le, backend) (rate(router_time_to_first_byte_seconds_bucket[30s])))"}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "C. Requests per second per replica",
+      "description": "Stacked, so the total is the cluster's request rate and each band's height is one replica's share. Round-robin gives equal bands; cache-aware may not.",
+      "gridPos": {"x": 0, "y": 9, "w": 12, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "reqps", "min": 0, "custom": {"stacking": {"mode": "normal"}, "fillOpacity": 30}},
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "legendFormat": "{{backend}}",
+         "expr": "sum by (backend) (rate(router_requests_total[30s]))"}
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "D. Routing decisions per second",
+      "description": "Why the router picked each replica: prefix_match (followed the cache), no_match (nothing known, least busy), overload_diverted (hybrid left an overloaded replica), round_robin (baseline).",
+      "gridPos": {"x": 12, "y": 9, "w": 12, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "reqps", "min": 0, "custom": {"stacking": {"mode": "normal"}, "fillOpacity": 30}},
+        "overrides": []
+      },
+      "targets": [
+        {"refId": "A", "legendFormat": "{{decision}}",
+         "expr": "sum by (decision) (rate(router_requests_total[30s]))"}
+      ]
+    }
+  ]
+}

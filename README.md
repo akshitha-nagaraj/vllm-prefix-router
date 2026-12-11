@@ -147,6 +147,19 @@ kind load docker-image vllm-loadgen:dev --name vllm
 
 The script restarts the router with the chosen policy, so every run starts with an empty routing table, and writes one CSV row per request to `results/<name>-<policy>.csv`. Each row records the session, turn, prompt length, the replica that served it, time-to-first-token, and total latency. The workload is controlled by `SESSION_RATE`, `DURATION`, `N_SYSTEM_PROMPTS`, `SYSTEM_PROMPT_CHARS`, `TURNS`, `USER_MSG_CHARS`, `THINK_TIME`, and `MAX_TOKENS`.
 
+### Monitoring
+
+The router exports Prometheus metrics at `/metrics`. They cover requests per replica, labelled by why that replica was chosen (prefix match, no match, or the hybrid policy leaving an overloaded replica), plus the router's time to first byte and in-flight requests. vLLM exports its own prefix cache counters. `monitoring/` holds a minimal Prometheus (one pod, scraping every 5 seconds) and a Grafana with a four-panel dashboard showing cache hit rate, time to first byte, requests per replica, and routing decisions.
+
+```bash
+kubectl apply -f monitoring/prometheus.yaml
+kubectl create configmap grafana-dashboard --from-file=monitoring/dashboard.json
+kubectl apply -f monitoring/grafana.yaml
+kubectl port-forward svc/grafana 3000   # then open http://localhost:3000
+```
+
+The two pods need about 1GB of memory between them. The benchmark numbers in this README come from the load generator, not from the dashboard.
+
 ### Tests
 
 The routing logic has unit tests that run without a cluster or a model. CI runs them and `ruff` on every push and pull request.
