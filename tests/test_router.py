@@ -251,3 +251,30 @@ def test_replicas_in_one_pod_keep_separate_caches(monkeypatch):
     other = policy.choose([r0, r1], chat(text("q", 4)), {first: 1})
     assert {first, other} == {r0, r1}
     assert policy.choose([r0, r1], chat(text("p", 4), "follow-up"), {first: 5}) == first
+
+
+# --- metrics labels -------------------------------------------------------------
+
+
+def test_decision_records_why_a_replica_was_chosen(hybrid_on_a):
+    policy, prompt = hybrid_on_a
+    assert policy.last_decision == "no_match" and policy.last_match_chunks == 0
+    policy.choose([A, B], prompt, {A: 0, B: 0})
+    assert policy.last_decision == "prefix_match" and policy.last_match_chunks == 3
+    policy.choose([A, B], prompt, {A: 4, B: 0})
+    assert policy.last_decision == "overload_diverted"
+
+
+def test_round_robin_reports_no_prefix_match():
+    policy = router.RoundRobin()
+    policy.choose([A, B], completion("x"), {})
+    assert policy.last_decision == "round_robin" and policy.last_match_chunks is None
+
+
+def test_metrics_endpoint_serves_prometheus_text():
+    import asyncio
+
+    router.REQUESTS.labels(A, "prefix_match").inc()
+    body = asyncio.run(router.metrics()).body.decode()
+    assert f'router_requests_total{{backend="{A}",decision="prefix_match"}}' in body
+    assert "router_time_to_first_byte_seconds" in body
