@@ -1,0 +1,208 @@
+# Three routers on NRP Nautilus, one per policy, each with its own Service:
+# router-round-robin, router-cache-aware and router-hybrid. Same router code and
+# settings as ../router-deployment.yaml on kind. Running all three at once lets
+# the in-cluster sweep (gpu/scripts/sweep.sh) switch policies by switching
+# address, where run-experiment.sh restarted one router with a new POLICY. The
+# sweep calls POST /reset on a router before each run, so every run still
+# starts with an empty routing table, as after a restart.
+#
+# Deployments are fine because they request no GPU. 1 CPU and 256Mi each keeps
+# them under the 1 CPU / 2GB size that Nautilus exempts from usage checks.
+# gpu/fetch-results.sh deletes them at the end of a session.
+#
+# Nautilus nodes are x86_64, so the image is built for linux/amd64 and pushed to
+# ghcr.io (see PLAN.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: router-round-robin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: router
+      policy: round-robin
+  template:
+    metadata:
+      labels:
+        app: router # gpu/record-env.sh records every pod with this label
+        policy: round-robin
+    spec:
+      affinity: # same zone as the vLLM replicas; see vllm-job.yaml
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values: [unl]
+      containers:
+        - name: router
+          # Tag b9472c9 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint
+          # and ip:port replica addresses (BACKEND_PORTS). Routing logic unchanged.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:b9472c9@sha256:055058a00164d4cfc182f611f2055f3900d289793c03ba96bab1cea0b63d8735
+          imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
+          env:
+            - name: POLICY
+              value: round_robin
+            - name: BACKEND_HOST # short name resolves within the pod's own namespace
+              value: vllm
+            - name: BACKEND_PORTS # one replica per port in the vLLM pod; set by start-session.sh
+              value: "8000,8001"
+            - name: CHUNKS_PER_BACKEND # same as the CPU runs; see PLAN.md
+              value: "1300"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: {cpu: "1", memory: 256Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: router-round-robin
+spec:
+  selector:
+    app: router
+    policy: round-robin
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: router-cache-aware
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: router
+      policy: cache-aware
+  template:
+    metadata:
+      labels:
+        app: router # gpu/record-env.sh records every pod with this label
+        policy: cache-aware
+    spec:
+      affinity: # same zone as the vLLM replicas; see vllm-job.yaml
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values: [unl]
+      containers:
+        - name: router
+          # Tag b9472c9 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint
+          # and ip:port replica addresses (BACKEND_PORTS). Routing logic unchanged.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:b9472c9@sha256:055058a00164d4cfc182f611f2055f3900d289793c03ba96bab1cea0b63d8735
+          imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
+          env:
+            - name: POLICY
+              value: cache_aware
+            - name: BACKEND_HOST # short name resolves within the pod's own namespace
+              value: vllm
+            - name: BACKEND_PORTS # one replica per port in the vLLM pod; set by start-session.sh
+              value: "8000,8001"
+            - name: CHUNKS_PER_BACKEND # same as the CPU runs; see PLAN.md
+              value: "1300"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: {cpu: "1", memory: 256Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: router-cache-aware
+spec:
+  selector:
+    app: router
+    policy: cache-aware
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: router-hybrid
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: router
+      policy: hybrid
+  template:
+    metadata:
+      labels:
+        app: router # gpu/record-env.sh records every pod with this label
+        policy: hybrid
+    spec:
+      affinity: # same zone as the vLLM replicas; see vllm-job.yaml
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values: [unl]
+      containers:
+        - name: router
+          # Tag b9472c9 = the CPU runs' router (d4fc61f) plus the POST /reset endpoint
+          # and ip:port replica addresses (BACKEND_PORTS). Routing logic unchanged.
+          image: ghcr.io/akshitha-nagaraj/vllm-router:b9472c9@sha256:055058a00164d4cfc182f611f2055f3900d289793c03ba96bab1cea0b63d8735
+          imagePullPolicy: IfNotPresent # pinned by digest, so a cached copy is identical
+          env:
+            - name: POLICY
+              value: hybrid
+            - name: BACKEND_HOST # short name resolves within the pod's own namespace
+              value: vllm
+            - name: BACKEND_PORTS # one replica per port in the vLLM pod; set by start-session.sh
+              value: "8000,8001"
+            - name: CHUNKS_PER_BACKEND # same as the CPU runs; see PLAN.md
+              value: "1300"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: {cpu: "1", memory: 256Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: router-hybrid
+spec:
+  selector:
+    app: router
+    policy: hybrid
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

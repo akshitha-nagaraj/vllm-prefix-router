@@ -1,0 +1,15 @@
+# Where the in-cluster sweep writes results, so they survive the sweep pod.
+# linstor-unl is block storage in the same zone (unl) as every other pod.
+# gpu/fetch-results.sh copies the files back to results/. Small: each run is a few
+# hundred KB. Created once and reused across sessions; delete it when the GPU
+# experiments are finished (`kubectl delete pvc vllm-results`).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vllm-results
+spec:
+  storageClassName: linstor-unl
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

@@ -215,3 +215,66 @@ def test_hybrid_thresholds_are_configurable(hybrid_on_a, monkeypatch):
     monkeypatch.setattr(router, "MIN_GAP", 1)
     monkeypatch.setattr(router, "MIN_RATIO", 1.0)
     assert policy.choose([A, B], prompt, {A: 1, B: 0}) == B
+
+
+def test_reset_empties_the_routing_table(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(router, "POLICY", "cache_aware")
+    monkeypatch.setattr(router, "policy", router.CacheAware())
+    router.policy.choose([A, B], chat("x" * (4 * CHUNK)), {})
+    assert router.policy.table
+    reply = asyncio.run(router.reset())
+    assert reply["policy"] == "CacheAware"
+    assert isinstance(router.policy, router.CacheAware) and not router.policy.table
+
+
+# --- replica addresses ----------------------------------------------------------
+
+
+def test_one_port_gives_one_replica_per_pod(monkeypatch):
+    monkeypatch.setattr(router, "BACKEND_PORTS", [8000])
+    assert router.replica_addresses([B, A]) == [f"{A}:8000", f"{B}:8000"]
+
+
+def test_several_ports_give_one_replica_per_port(monkeypatch):
+    # One GPU pod running a vLLM server per GPU: each port is its own replica.
+    monkeypatch.setattr(router, "BACKEND_PORTS", [8000, 8001])
+    assert router.replica_addresses([A]) == [f"{A}:8000", f"{A}:8001"]
+
+
+def test_replicas_in_one_pod_keep_separate_caches(monkeypatch):
+    monkeypatch.setattr(router, "BACKEND_PORTS", [8000, 8001])
+    r0, r1 = router.replica_addresses([A])
+    policy = router.CacheAware()
+    first = policy.choose([r0, r1], chat(text("p", 4)), {})
+    other = policy.choose([r0, r1], chat(text("q", 4)), {first: 1})
+    assert {first, other} == {r0, r1}
+    assert policy.choose([r0, r1], chat(text("p", 4), "follow-up"), {first: 5}) == first
+
+
+# --- metrics labels -------------------------------------------------------------
+
+
+def test_decision_records_why_a_replica_was_chosen(hybrid_on_a):
+    policy, prompt = hybrid_on_a
+    assert policy.last_decision == "no_match" and policy.last_match_chunks == 0
+    policy.choose([A, B], prompt, {A: 0, B: 0})
+    assert policy.last_decision == "prefix_match" and policy.last_match_chunks == 3
+    policy.choose([A, B], prompt, {A: 4, B: 0})
+    assert policy.last_decision == "overload_diverted"
+
+
+def test_round_robin_reports_no_prefix_match():
+    policy = router.RoundRobin()
+    policy.choose([A, B], completion("x"), {})
+    assert policy.last_decision == "round_robin" and policy.last_match_chunks is None
+
+
+def test_metrics_endpoint_serves_prometheus_text():
+    import asyncio
+
+    router.REQUESTS.labels(A, "prefix_match").inc()
+    body = asyncio.run(router.metrics()).body.decode()
+    assert f'router_requests_total{{backend="{A}",decision="prefix_match"}}' in body
+    assert "router_time_to_first_byte_seconds" in body

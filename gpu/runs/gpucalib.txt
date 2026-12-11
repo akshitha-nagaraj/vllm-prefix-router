@@ -1,0 +1,7 @@
+# G0 calibration: round-robin, 4 shared prompts, increasing session rate.
+# <policy> <name> VAR=value ...
+round_robin gpucalib-rate1 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=1 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+round_robin gpucalib-rate2 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=2 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+round_robin gpucalib-rate4 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=4 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+round_robin gpucalib-rate8 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=8 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+round_robin gpucalib-rate16 MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8

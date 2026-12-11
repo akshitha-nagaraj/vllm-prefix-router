@@ -11,15 +11,19 @@ import json
 import logging
 import os
 import socket
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 BACKEND_HOST = os.environ.get("BACKEND_HOST", "vllm.default.svc.cluster.local")
-BACKEND_PORT = int(os.environ.get("BACKEND_PORT", "8000"))
+# Ports vLLM listens on in each pod. One per replica: on the GPU cluster one pod
+# runs a vLLM server per GPU, on ports 8000, 8001, ... (see gpu/vllm-job.yaml).
+BACKEND_PORTS = [int(p) for p in os.environ.get("BACKEND_PORTS", "8000").split(",") if p.strip()]
 REFRESH_SECONDS = float(os.environ.get("REFRESH_SECONDS", "2"))
 POLICY = os.environ.get("POLICY", "round_robin")
 # Prompts are matched in chunks of this many characters. vLLM caches in blocks of
@@ -33,6 +37,23 @@ CHUNKS_PER_BACKEND = int(os.environ.get("CHUNKS_PER_BACKEND", "1300"))
 # The gap check ignores small-count noise (1 vs 0); the ratio check scales with load.
 MIN_GAP = int(os.environ.get("MIN_GAP", "4"))
 MIN_RATIO = float(os.environ.get("MIN_RATIO", "1.5"))
+
+# Prometheus metrics, served at GET /metrics. They only observe: nothing here
+# feeds back into routing. Cache hit rates come from each vLLM replica's own
+# /metrics (vllm:prefix_cache_hits_total and vllm:prefix_cache_queries_total).
+REQUESTS = Counter(
+    "router_requests", "Requests routed, by replica and by why that replica was chosen",
+    ["backend", "decision"])
+TIME_TO_FIRST_BYTE = Histogram(
+    "router_time_to_first_byte_seconds",
+    "From forwarding a request to receiving the first byte of the replica's response",
+    ["backend"], buckets=[0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120])
+IN_FLIGHT = Gauge("router_in_flight_requests", "Requests sent to a replica and not yet finished", ["backend"])
+MATCHED_PREFIX = Histogram(
+    "router_matched_prefix_chunks",
+    "Chunks of each prompt the cache-aware table had seen before (0 = no match)",
+    buckets=[0, 1, 2, 5, 10, 20, 30, 40, 60, 100])
+BACKENDS = Gauge("router_backends", "Replicas the router currently sees")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("router")
@@ -74,6 +95,8 @@ class RoundRobin:
 
     def __init__(self):
         self._counter = itertools.count()
+        # Why the last choose() picked its replica, for the metrics only.
+        self.last_decision, self.last_match_chunks = "round_robin", None
 
     def choose(self, backends: list[str], body: bytes, in_flight: dict[str, int]) -> str:
         return backends[next(self._counter) % len(backends)]
@@ -89,10 +112,13 @@ class CacheAware:
     def __init__(self):
         self._counter = itertools.count()
         self.table: OrderedDict[int, str] = OrderedDict()  # chunk hash -> replica, oldest first
+        # Why the last choose() picked its replica, for the metrics only.
+        self.last_decision, self.last_match_chunks = "no_match", 0
 
     def choose(self, backends: list[str], body: bytes, in_flight: dict[str, int]) -> str:
         hashes = chunk_hashes(prompt_text(body))
         backend = self._longest_match(hashes, backends)
+        self.last_decision = "prefix_match" if backend else "no_match"
         if backend is None:
             backend = least_busy(backends, in_flight, self._counter)
         self._record(hashes, backend, len(backends))
@@ -101,12 +127,13 @@ class CacheAware:
     def _longest_match(self, hashes: list[int], backends: list[str]) -> str | None:
         """Walk the chain until the first unknown chunk. The deepest match wins: that
         replica processed the entire prefix up to that point."""
-        backend = None
+        backend, self.last_match_chunks = None, 0
         for h in hashes:
             owner = self.table.get(h)
             if owner is None or owner not in backends:
                 break
             backend = owner
+            self.last_match_chunks += 1
         return backend
 
     def _record(self, hashes: list[int], backend: str, n_backends: int):
@@ -131,12 +158,14 @@ class Hybrid(CacheAware):
         hashes = chunk_hashes(prompt_text(body))
         idlest = least_busy(backends, in_flight, self._counter)
         backend = self._longest_match(hashes, backends)
+        self.last_decision = "prefix_match" if backend else "no_match"
         if backend is None:
             backend = idlest
         else:
             load, idle_load = in_flight.get(backend, 0), in_flight.get(idlest, 0)
             if load - idle_load >= MIN_GAP and load >= MIN_RATIO * idle_load:
                 backend = idlest
+                self.last_decision = "overload_diverted"
         # Whichever replica runs the request will cache its prefix, so record that one.
         self._record(hashes, backend, len(backends))
         return backend
@@ -144,8 +173,13 @@ class Hybrid(CacheAware):
 
 POLICIES = {"round_robin": RoundRobin, "cache_aware": CacheAware, "hybrid": Hybrid}
 policy = POLICIES[POLICY]()
-backends: list[str] = []  # IPs of ready vLLM pods, kept sorted for a stable order
+backends: list[str] = []  # "ip:port" of each vLLM replica, in a stable order
 in_flight: dict[str, int] = {}  # requests sent to each backend and not yet finished
+
+
+def replica_addresses(ips: list[str]) -> list[str]:
+    """Every replica as "ip:port": each pod IP with each port, IPs in sorted order."""
+    return [f"{ip}:{port}" for ip in sorted(ips) for port in BACKEND_PORTS]
 
 
 async def refresh_backends():
@@ -155,14 +189,20 @@ async def refresh_backends():
     loop = asyncio.get_running_loop()
     while True:
         try:
-            infos = await loop.getaddrinfo(BACKEND_HOST, BACKEND_PORT, type=socket.SOCK_STREAM)
-            found = sorted({info[4][0] for info in infos})
+            infos = await loop.getaddrinfo(BACKEND_HOST, BACKEND_PORTS[0], type=socket.SOCK_STREAM)
+            found = replica_addresses(list({info[4][0] for info in infos}))
         except socket.gaierror:
             found = []  # no ready pods: the name doesn't resolve at all
         if found != backends:
             log.info("backends changed: %s -> %s", backends, found)
             policy.forget(set(backends) - set(found))
+            for gone in set(backends) - set(found):
+                try:
+                    IN_FLIGHT.remove(gone)  # a removed replica's series ends
+                except KeyError:
+                    pass  # never received a request
             backends = found
+            BACKENDS.set(len(found))
         await asyncio.sleep(REFRESH_SECONDS)
 
 
@@ -195,6 +235,21 @@ async def stats():
     }
 
 
+@app.get("/metrics")
+async def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.post("/reset")
+async def reset():
+    """Start over with an empty routing table, as a freshly started router would.
+    The in-cluster sweep calls this before every run, in place of a restart."""
+    global policy
+    policy = POLICIES[POLICY]()
+    log.info("routing table reset")
+    return {"ok": True, "policy": type(policy).__name__}
+
+
 @app.post("/v1/{path:path}")
 async def proxy(path: str, request: Request):
     body = await request.body()
@@ -202,29 +257,40 @@ async def proxy(path: str, request: Request):
         return JSONResponse({"error": "no ready backends"}, status_code=503)
 
     backend = policy.choose(backends, body, in_flight)
+    REQUESTS.labels(backend, policy.last_decision).inc()
+    if policy.last_match_chunks is not None:
+        MATCHED_PREFIX.observe(policy.last_match_chunks)
     upstream = client.build_request(
         "POST",
-        f"http://{backend}:{BACKEND_PORT}/v1/{path}",
+        f"http://{backend}/v1/{path}",
         content=body,
         headers={"content-type": request.headers.get("content-type", "application/json")},
     )
 
     in_flight[backend] = in_flight.get(backend, 0) + 1
+    IN_FLIGHT.labels(backend).inc()
+    sent_at = time.perf_counter()
     try:
         response = await client.send(upstream, stream=True)
     except httpx.HTTPError as e:
         in_flight[backend] -= 1
+        IN_FLIGHT.labels(backend).dec()
         return JSONResponse({"error": f"backend {backend} unreachable: {e}"}, status_code=502)
 
     async def relay():
         # Pass each chunk through as soon as it arrives, so streamed tokens reach
         # the client immediately and time-to-first-token is measured honestly.
+        first = True
         try:
             async for chunk in response.aiter_raw():
+                if first:
+                    TIME_TO_FIRST_BYTE.labels(backend).observe(time.perf_counter() - sent_at)
+                    first = False
                 yield chunk
         finally:
             await response.aclose()
             in_flight[backend] -= 1
+            IN_FLIGHT.labels(backend).dec()
 
     return StreamingResponse(
         relay(),

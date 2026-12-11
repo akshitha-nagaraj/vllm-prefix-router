@@ -1,0 +1,60 @@
+# Runs a list of load tests inside the cluster (gpu/scripts/sweep.sh), so the
+# laptop only submits the session and can sleep until it is over.
+# gpu/start-session.sh fills in RUNS and REPLICAS and creates it.
+#
+# Uses the load generator image unchanged: the sweep script comes from the
+# sweep-scripts ConfigMap and runs /app/loadgen.py once per run.
+# 1 CPU / 1Gi, under the 1 CPU / 2GB size Nautilus exempts from usage checks.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sweep
+spec:
+  # A retried pod skips the runs it already finished (their CSVs are on the
+  # volume), so a pod evicted mid-sweep resumes rather than starting over.
+  backoffLimit: 2
+  activeDeadlineSeconds: 86400 # 24 hours, same backstop as the vLLM Job
+  ttlSecondsAfterFinished: 259200 # keep the pod's log for 3 days
+  template:
+    metadata:
+      labels:
+        app: sweep # gpu/record-env.sh records pods with this label
+    spec:
+      restartPolicy: Never
+      affinity: # same zone as the vLLM replicas; see vllm-job.yaml
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values: [unl]
+      containers:
+        - name: sweep
+          # Tag b9472c9 = the CPU runs' load generator (b978c18) plus ip:port replica
+          # addresses (VLLM_PORTS). Workload unchanged.
+          image: ghcr.io/akshitha-nagaraj/vllm-loadgen:b9472c9@sha256:2a5eea37b4717ca585a2dbf17c8666d08f4a65678c9b55aa7d78103242620842
+          imagePullPolicy: IfNotPresent
+          command: [bash, /scripts/sweep.sh]
+          env:
+            - {name: RUNS, value: /runs/RUNS_FILE}
+            - {name: REPLICAS, value: "REPLICAS_COUNT"}
+            - {name: VLLM_HOST, value: vllm}
+            - {name: PAUSE, value: "60"}
+          resources:
+            # 2 CPUs: the load generator is one Python process (at most 1 core), so the
+            # second core keeps the sweep's own work and the kernel off its core.
+            # sweep.sh logs its CPU use per run ("loadgen cpu_millicores").
+            requests: {cpu: "2", memory: 1Gi}
+            limits: {cpu: "2", memory: 1Gi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: runs, mountPath: /runs}
+            - {name: results, mountPath: /results}
+      volumes:
+        - name: scripts
+          configMap: {name: sweep-scripts}
+        - name: runs # gpu/runs/*.txt
+          configMap: {name: sweep-runs}
+        - name: results
+          persistentVolumeClaim: {claimName: vllm-results}

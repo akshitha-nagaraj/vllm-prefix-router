@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Record where and on what a run ran: every vLLM replica, the router and the
-# load generator, each with its node, region, image digest and (for vLLM) GPU.
+# Record where and on what a session ran: the vLLM pod (all replicas), router
+# and sweep pods, each with its node, zone, region and image digest, plus (for vLLM) the
+# GPU, versions, KV cache size and measured usage from its log.
 #
-#   ./gpu/record-env.sh results/<name>-<policy>.env.txt
+#   ./gpu/record-env.sh <output file>
 #
-# run-experiment.sh calls this after each run when RECORD_ENV is set, while the
-# finished load generator pod still exists.
+# Works on running and finished pods alike (finished ones are kept 3 days), so
+# it needs no exec into a live pod. gpu/fetch-results.sh calls it and copies the
+# result to every run of the session as results/<name>-<policy>.env.txt.
 set -euo pipefail
-out=${1:-results/gpu-env.txt}
+out=${1:?output file}
 
 # Nautilus forbids `get node <name>` but allows listing nodes by label.
 node_info() {
@@ -19,7 +21,7 @@ pod_info() {
   node=$(kubectl get "$pod" -o jsonpath='{.spec.nodeName}')
   echo "## $pod"
   echo "node=$node $(node_info "$node")"
-  kubectl get "$pod" -o jsonpath='image={.spec.containers[0].image}{"\n"}imageID={.status.containerStatuses[0].imageID}{"\n"}resources={.spec.containers[0].resources}{"\n"}'
+  kubectl get "$pod" -o jsonpath='pod_ip={.status.podIP}{"\n"}phase={.status.phase}{"\n"}image={.spec.containers[0].image}{"\n"}imageID={.status.containerStatuses[0].imageID}{"\n"}resources={.spec.containers[0].resources}{"\n"}env={.spec.containers[0].env}{"\n"}'
 }
 
 {
@@ -29,15 +31,23 @@ pod_info() {
   for pod in $(kubectl get pods -l app=vllm -o name); do
     pod_info "$pod"
     kubectl get "$pod" -o jsonpath='args={.spec.containers[0].args}{"\n"}'
-    kubectl exec "$pod" -- nvidia-smi --query-gpu=name,memory.total,driver_version,clocks.max.sm --format=csv,noheader
-    kubectl exec "$pod" -- python3 -c "import vllm, torch; print('vllm', vllm.__version__, 'torch', torch.__version__, 'cuda', torch.version.cuda)"
-    # The KV cache capacity vLLM actually allocated, in tokens, and load stats.
-    kubectl logs "$pod" | grep -E "GPU KV cache size|Model loading took" | sed 's/^.*\] //'
+    log=$(kubectl logs "$pod" -c vllm 2>/dev/null || true)
+    # GPU and versions (printed by vllm-run.sh), the KV cache vLLM actually
+    # allocated, load time, why it stopped.
+    # Replica lines keep their "[port]" prefix; vLLM's own log prefix is dropped.
+    grep -E '^=== (env|gpu|versions|stopped|error|a replica)|GPU KV cache size|Model loading took' <<<"$log" \
+      | sed -E 's/^(\[80[0-9][0-9]\] ).*\] /\1/' || true
+    # Peak usage over the session, from the usage lines idle_exit.py prints.
+    python3 -c '
+import re, sys
+rows = [dict(re.findall(r"(\w+)=(\d+)", l)) for l in sys.stdin if l.startswith("=== usage")]
+for k in dict.fromkeys(k for r in rows for k in r):
+    v = [int(r[k]) for r in rows if k in r]
+    print(f"usage_{k}: max={max(v)} median={sorted(v)[len(v)//2]} samples={len(v)}")
+' <<<"$log"
   done
-  for pod in $(kubectl get pods -l app=router -o name) $(kubectl get pods -l job-name=loadgen -o name); do
+  for pod in $(kubectl get pods -l app=router -o name) $(kubectl get pods -l app=sweep -o name); do
     pod_info "$pod"
   done
-  kubectl get deployment router -o jsonpath='router_env={.spec.template.spec.containers[0].env}{"\n"}'
-  kubectl get job loadgen -o jsonpath='loadgen_env={.spec.template.spec.containers[0].env}{"\n"}' 2>/dev/null || true
 } > "$out"
 cat "$out"
