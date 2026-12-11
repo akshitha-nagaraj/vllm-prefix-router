@@ -1,0 +1,123 @@
+# Prometheus for the local kind cluster: scrapes the router and every vLLM
+# replica every 5 seconds, so a dashboard can follow a load test as it runs.
+#
+# Plain manifests instead of the kube-prometheus-stack Helm chart. That chart
+# brings an operator, Alertmanager, node-exporter and kube-state-metrics, which
+# a production team uses to let many teams add targets, page someone on call,
+# and watch the machines. Here there are two kinds of pod, no on-call, and a
+# laptop already near its memory limit, so one Prometheus pod is enough.
+#
+#   kubectl apply -f monitoring/prometheus.yaml
+#   kubectl port-forward svc/prometheus 9090   # then open http://localhost:9090/targets
+
+# Prometheus finds pods by asking the Kubernetes API, so it needs permission to
+# list them. A Role (not a ClusterRole) limits that to this namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+data:
+  prometheus.yml: |
+    global:
+      # A run lasts 120 seconds, so the default 15s would give only 8 points per run.
+      scrape_interval: 5s
+    scrape_configs:
+      - job_name: pods
+        kubernetes_sd_configs:
+          - role: pod # one target per container port of every pod
+            namespaces:
+              own_namespace: true
+        relabel_configs:
+          # Keep only the router (port 8080) and vLLM (port 8000) containers.
+          - source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_number]
+            regex: router;8080|vllm;8000
+            action: keep
+          # Label every series with the pod's app and name, e.g. app="vllm",
+          # pod="vllm-7c9...", so the dashboard can show one line per replica.
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: app
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # the data volume can be used by one pod at a time
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      serviceAccountName: prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=2d # a benchmark session, not history
+          ports:
+            - containerPort: 9090
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: data # deleted with the pod: results that matter go to results/
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector:
+    app: prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: 9090
