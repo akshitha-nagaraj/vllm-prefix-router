@@ -111,10 +111,11 @@ spec:
           resources:
             # Nautilus flags pods whose use is outside 20-200% of requested CPU or
             # 20-150% of requested memory, and wants limits within 20% of requests.
-            # Requests equal limits. Per replica: 1 GPU, 4 CPUs, 20Gi memory (an idle
-            # replica measured 16.3GB on 2026-12-09, page cache included, against
-            # the earlier 16Gi), and 5Gi of disk for its compile cache on top of
-            # one shared copy of the weights. Revisit after G0 from the usage lines.
+            # Requests equal limits. Per replica: 1 GPU, 3 CPUs, 16Gi memory, and 5Gi
+            # of disk for its compile cache on top of one shared copy of the weights.
+            # Sized from the first calibration (2 replicas, up to 16 sessions/s): the
+            # pod peaked at 2.8 CPUs and 21.7Gi, of which only 5.4Gi was memory the
+            # kernel cannot reclaim (the rest is page cache from reading the weights).
             requests:
               cpu: "CPU_TOTAL"
               memory: MEMORY_TOTAL
