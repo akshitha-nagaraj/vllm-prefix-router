@@ -10,6 +10,7 @@
 #
 # Writes, for every run in the volume not yet in results/:
 #   results/<name>-<policy>.{csv,metrics.json,log}   copied from the volume
+#   results/metrics/<name>-<policy>.prom.gz          /metrics readings, if the sweep recorded them
 #   results/<name>-<policy>.env.txt                  from gpu/record-env.sh, after
 #     checking that the replica IPs in the run's metrics are this session's pods
 set -euo pipefail
@@ -70,6 +71,10 @@ for csv in "$tmp"/*.csv; do
   cp "$tmp/$run".{csv,metrics.json,log} results/
   cp "$session_env" "results/$run.env.txt"
   echo "saved results/$run.{csv,metrics.json,log,env.txt}"
+  if [[ -e $tmp/$run.prom.gz ]]; then # /metrics readings, for monitoring/backfill.sh
+    mkdir -p results/metrics
+    cp "$tmp/$run.prom.gz" results/metrics/
+  fi
   new=$((new + 1))
 done
 cp "$tmp/sweep.log" "results/sweep-$(date -u +%Y%m%dT%H%M%SZ).log" 2>/dev/null || true

@@ -5,3 +5,6 @@ hf-cache/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# stray archives
+*.zip

@@ -160,6 +160,12 @@ kubectl port-forward svc/grafana 3000   # then open http://localhost:3000
 
 The two pods need about 1GB of memory between them. The benchmark numbers in this README come from the load generator, not from the dashboard.
 
+GPU runs on the shared cluster don't run Prometheus there. Instead, during each run the sweep pod reads `/metrics` from the router and every vLLM replica every 5 seconds and saves the readings with the run's results (`gpu/scripts/scrape_metrics.py`). `gpu/fetch-results.sh` copies them to `results/metrics/`, and `monitoring/backfill.sh` loads them into the local Prometheus, so the same dashboard shows a GPU run after the fact. Set the dashboard's time range to the one the script prints.
+
+```bash
+./monitoring/backfill.sh results/metrics/*.prom.gz
+```
+
 ### Tests
 
 The routing logic has unit tests that run without a cluster or a model. CI runs them and `ruff` on every push and pull request.

@@ -30,7 +30,7 @@ done
 # The scripts and runs files go in as ConfigMaps, recreated so they match the checkout.
 kubectl create configmap vllm-scripts --from-file=gpu/scripts/vllm-run.sh \
   --from-file=gpu/scripts/idle_exit.py --dry-run=client -o yaml | kubectl apply -f -
-kubectl create configmap sweep-scripts --from-file=gpu/scripts/sweep.sh \
+kubectl create configmap sweep-scripts --from-file=gpu/scripts/sweep.sh --from-file=gpu/scripts/scrape_metrics.py \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl create configmap sweep-runs --from-file=gpu/runs/ --dry-run=client -o yaml | kubectl apply -f -
 
@@ -45,9 +45,11 @@ sed -e "/name: CHUNKS_PER_BACKEND/{n;s/value: \"[0-9]*\"/value: \"$chunks\"/;}" 
 # start, so restart any left running with a different replica count.
 kubectl rollout restart deployment router-round-robin router-cache-aware router-hybrid
 kubectl rollout status deployment router-round-robin router-cache-aware router-hybrid --timeout=300s
-# Sizes per replica: 4 CPUs, 20Gi memory, 5Gi disk on top of 20Gi for the weights.
+# Sizes per replica: 3 CPUs, 16Gi memory, 5Gi disk on top of 20Gi for the weights.
+# The first calibration (2 replicas, up to 16 sessions/s) peaked at 2.8 CPUs and 21.7Gi
+# for the whole pod, 5.4Gi of it not reclaimable. Smaller requests fit more nodes.
 sed -e "s/N_REPLICAS\"/$replicas\"/; s/: N_REPLICAS$/: $replicas/" \
-  -e "s/CPU_TOTAL/$((4 * replicas))/" -e "s/MEMORY_TOTAL/$((20 * replicas))Gi/" \
+  -e "s/CPU_TOTAL/$((3 * replicas))/" -e "s/MEMORY_TOTAL/$((16 * replicas))Gi/" \
   -e "s/DISK_TOTAL/$((20 + 5 * replicas))Gi/" \
   gpu/vllm-job.yaml | kubectl create -f -
 sed -e "s|RUNS_FILE|$(basename "$runs")|" -e "s|REPLICAS_COUNT|$replicas|" \
