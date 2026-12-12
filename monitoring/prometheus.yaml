@@ -88,7 +88,7 @@ spec:
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
-            - --storage.tsdb.retention.time=2d # a benchmark session, not history
+            - --storage.tsdb.retention.time=1y # long enough to keep GPU runs loaded with backfill.sh
           ports:
             - containerPort: 9090
           resources:

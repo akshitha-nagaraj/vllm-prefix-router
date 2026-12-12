@@ -9,6 +9,8 @@
 #   /results/<name>-<policy>.csv           per request
 #   /results/<name>-<policy>.metrics.json  vLLM cache counters for the run
 #   /results/<name>-<policy>.log           load generator log
+#   /results/<name>-<policy>.prom.gz       router and vLLM /metrics every 5s (scrape_metrics.py),
+#                                          for loading into a local Prometheus afterwards
 # exactly as run-experiment.sh does on kind. A run whose CSV already exists is
 # skipped, so a restarted sweep resumes where it stopped.
 set -uo pipefail
@@ -103,6 +105,10 @@ while read -r policy name vars; do
   log "run $name-$policy: $vars"
   sample_cpu > "$base.cpu" &
   sampler=$!
+  rm -f "$base.prom.gz"
+  python3 /scripts/scrape_metrics.py "$base.prom.gz" "$router" "$VLLM_HOST" "$VLLM_PORTS" \
+    "$name" "$policy" &
+  scraper=$!
   # shellcheck disable=SC2086  # vars is a list of VAR=value words
   if ! env SEED=0 $vars ROUTER_URL="$router" VLLM_HOST="$VLLM_HOST" \
       python3 /app/loadgen.py < /dev/null > "$base.out" 2> "$base.log"; then
@@ -110,6 +116,8 @@ while read -r policy name vars; do
     exit 5
   fi
   kill "$sampler"
+  kill "$scraper"
+  wait "$scraper" # it finishes its current reading, so the file ends cleanly
   # Appended to the run's log, which fetch-results.sh copies to results/.
   sort -n "$base.cpu" | awk '{v[NR] = $1} END {if (NR) printf "loadgen cpu_millicores: max=%d median=%d samples=%d\n", v[NR], v[int((NR + 1) / 2)], NR}' >> "$base.log"
   rm -f "$base.cpu"

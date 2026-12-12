@@ -30,7 +30,7 @@ done
 # The scripts and runs files go in as ConfigMaps, recreated so they match the checkout.
 kubectl create configmap vllm-scripts --from-file=gpu/scripts/vllm-run.sh \
   --from-file=gpu/scripts/idle_exit.py --dry-run=client -o yaml | kubectl apply -f -
-kubectl create configmap sweep-scripts --from-file=gpu/scripts/sweep.sh \
+kubectl create configmap sweep-scripts --from-file=gpu/scripts/sweep.sh --from-file=gpu/scripts/scrape_metrics.py \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl create configmap sweep-runs --from-file=gpu/runs/ --dry-run=client -o yaml | kubectl apply -f -
 

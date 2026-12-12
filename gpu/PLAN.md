@@ -88,7 +88,7 @@ kubectl logs -f job/sweep                        # optional; waits for GPUs firs
 ./gpu/fetch-results.sh                           # any time after it finishes
 ```
 
-Both images were built with `docker buildx build --platform linux/amd64` at `b9472c9`. The load generator is the CPU runs' code (`b978c18`) plus IP and port replica addresses, with the workload unchanged. The router is the CPU runs' router plus the `/reset` endpoint and IP and port replica addresses, with routing logic unchanged. Both are public packages on ghcr.io, pinned by digest.
+Both images were built with `docker buildx build --platform linux/amd64` at `b9472c9`. From G1 on, the routers use `c8550a3`, the same router plus `GET /metrics`, so the sweep can record metrics (see Monitoring in the README). Calibration runs used `b9472c9`. The load generator is the CPU runs' code (`b978c18`) plus IP and port replica addresses, with the workload unchanged. The router is the CPU runs' router plus the `/reset` endpoint and IP and port replica addresses, with routing logic unchanged. Both are public packages on ghcr.io, pinned by digest.
 
 `python results/analyze.py gpu2r` then writes `results/gpu2r-summary.md` and `results/figures/gpu2r-*.png`.
 
