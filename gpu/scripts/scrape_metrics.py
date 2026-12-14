@@ -25,10 +25,9 @@ out, router, vllm_host, vllm_ports, run, policy = sys.argv[1:7]
 common = f'run="{run}",policy="{policy}"'
 targets = [(f"{router}/metrics", f'app="router",pod="router-{policy.replace("_", "-")}",{common}')]
 ips = sorted({i[4][0] for i in socket.getaddrinfo(vllm_host, 8000, type=socket.SOCK_STREAM)})
-for ip in ips:
-    for port in vllm_ports.split(","):
-        # One replica per port; label it by port so runs on different pods line up.
-        targets.append((f"http://{ip}:{port}/metrics", f'app="vllm",pod="vllm-{port}",{common}'))
+for i, addr in enumerate(f"{ip}:{port}" for ip in ips for port in vllm_ports.split(",")):
+    # Label replicas vllm-0, vllm-1, ... (sorted by address), so runs line up on the dashboard.
+    targets.append((f"http://{addr}/metrics", f'app="vllm",pod="vllm-{i}",{common}'))
 
 stop = False
 

@@ -37,7 +37,7 @@ kubectl create configmap sweep-runs --from-file=gpu/runs/ --dry-run=client -o ya
 # CHUNKS_PER_BACKEND overrides the routers' table size (experiment G4); default 1300.
 chunks=${CHUNKS_PER_BACKEND:-1300}
 kubectl apply -f vllm-service.yaml -f gpu/results-pvc.yaml
-ports=8000; for ((i = 1; i < replicas; i++)); do ports+=",$((8000 + i))"; done # 8000,8001,...
+ports=8000 # one vLLM pod per replica, each on port 8000
 sed -e "/name: CHUNKS_PER_BACKEND/{n;s/value: \"[0-9]*\"/value: \"$chunks\"/;}" \
   -e "/name: BACKEND_PORTS/{n;s/value: \"[0-9,]*\"/value: \"$ports\"/;}" \
   gpu/routers.yaml | kubectl apply -f -
@@ -45,12 +45,8 @@ sed -e "/name: CHUNKS_PER_BACKEND/{n;s/value: \"[0-9]*\"/value: \"$chunks\"/;}" 
 # start, so restart any left running with a different replica count.
 kubectl rollout restart deployment router-round-robin router-cache-aware router-hybrid
 kubectl rollout status deployment router-round-robin router-cache-aware router-hybrid --timeout=300s
-# Sizes per replica: 3 CPUs, 16Gi memory, 5Gi disk on top of 20Gi for the weights.
-# The first calibration (2 replicas, up to 16 sessions/s) peaked at 2.8 CPUs and 21.7Gi
-# for the whole pod, 5.4Gi of it not reclaimable. Smaller requests fit more nodes.
+# One pod per replica; the per-pod sizes are in vllm-job.yaml.
 sed -e "s/N_REPLICAS\"/$replicas\"/; s/: N_REPLICAS$/: $replicas/" \
-  -e "s/CPU_TOTAL/$((3 * replicas))/" -e "s/MEMORY_TOTAL/$((16 * replicas))Gi/" \
-  -e "s/DISK_TOTAL/$((20 + 5 * replicas))Gi/" \
   gpu/vllm-job.yaml | kubectl create -f -
 sed -e "s|RUNS_FILE|$(basename "$runs")|" -e "s|REPLICAS_COUNT|$replicas|" \
   gpu/sweep-job.yaml | kubectl create -f -

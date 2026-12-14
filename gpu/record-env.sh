@@ -28,7 +28,8 @@ pod_info() {
   echo "# recorded $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   # The namespace is left out on purpose: it identifies the lab, and these files are public.
   echo "context=$(kubectl config current-context)"
-  for pod in $(kubectl get pods -l app=vllm -o name); do
+  # Pods that waited alone and were replaced (exit 42) never served a run; skip them.
+  for pod in $(kubectl get pods -l app=vllm --field-selector=status.phase!=Failed -o name); do
     pod_info "$pod"
     kubectl get "$pod" -o jsonpath='args={.spec.containers[0].args}{"\n"}'
     log=$(kubectl logs "$pod" -c vllm 2>/dev/null || true)

@@ -2,9 +2,16 @@
 
     python3 idle_exit.py <pid of replica 0> <pid of replica 1> ...
 
-Replica i listens on port 8000+i (see vllm-run.sh). Polls every replica's
-/metrics. Activity means a finished request since the last poll, or a request
-running or waiting, on any replica. All replicas are stopped (SIGTERM) when:
+Replica i listens on port 8000+i (see vllm-run.sh). With SESSION_REPLICAS set,
+the session's other replicas run in other pods, found through the headless
+Service PEERS_HOST. Once this pod's replicas are ready, it waits up to
+PAIR_TIMEOUT seconds for SESSION_REPLICAS replicas in all. If they don't come,
+it stops its replicas and writes the reason to /tmp/pair-timeout (vllm-run.sh
+then exits 42 and the Job retries the pod), so a lone replica doesn't hold a GPU.
+
+Once all are ready it polls /metrics of every replica in the session. Activity
+means a finished request since the last poll, or a request running or waiting,
+on any replica. This pod's replicas are stopped (SIGTERM) when:
   - none has served a request FIRST_REQUEST_TIMEOUT seconds after all became
     ready (the sweep never came), or
   - they have served requests before, then seen none for IDLE_TIMEOUT seconds
@@ -21,6 +28,7 @@ anon_mib is the part it cannot.
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -32,6 +40,11 @@ POLL = float(os.environ.get("IDLE_POLL_SECONDS", "15"))
 IDLE_TIMEOUT = float(os.environ.get("IDLE_TIMEOUT", "600"))
 FIRST_REQUEST_TIMEOUT = float(os.environ.get("FIRST_REQUEST_TIMEOUT", "1800"))
 MARKER = os.environ.get("IDLE_MARKER", "/tmp/idle-exit")
+PAIR_MARKER = os.environ.get("PAIR_MARKER", "/tmp/pair-timeout")
+SESSION_REPLICAS = int(os.environ.get("SESSION_REPLICAS", "0")) or len(PIDS)
+PEERS_HOST = os.environ.get("PEERS_HOST", "vllm")
+PAIR_TIMEOUT = float(os.environ.get("PAIR_TIMEOUT", "900"))
+OWN_IP = os.environ.get("POD_IP", "")
 USAGE_SECONDS = float(os.environ.get("USAGE_SECONDS", "30"))
 CGROUP = "/sys/fs/cgroup"
 
@@ -70,8 +83,23 @@ def usage_line(cpu_m: float | None) -> str:
     return f"=== usage cpu_millicores={cpu} memory_mib={mem} anon_mib={anon} {gpu}"
 
 
-def stop(reason: str):
-    with open(MARKER, "w") as f:
+def peer_urls() -> list[str] | None:
+    """/metrics of the session's replicas in other pods, or None if the Service
+    doesn't list SESSION_REPLICAS ready pods yet. Its DNS name resolves to ready
+    pods only, and each pod here runs len(PIDS) replicas."""
+    if SESSION_REPLICAS <= len(PIDS):
+        return []
+    try:
+        ips = {i[4][0] for i in socket.getaddrinfo(PEERS_HOST, 8000, type=socket.SOCK_STREAM)}
+    except socket.gaierror:
+        return None
+    if len(ips) * len(PIDS) < SESSION_REPLICAS:
+        return None
+    return [f"http://{ip}:{8000 + i}/metrics" for ip in sorted(ips - {OWN_IP}) for i in range(len(PIDS))]
+
+
+def stop(reason: str, marker: str = MARKER):
+    with open(marker, "w") as f:
         f.write(reason + "\n")
     print(f"idle_exit: {reason}; stopping all replicas", flush=True)
     for pid in PIDS:
@@ -83,7 +111,9 @@ def stop(reason: str):
 
 
 def main():
-    ready_at = None  # when every replica's /metrics first answered
+    own_ready_at = None  # when this pod's replicas first answered
+    peers = None  # the other pods' replica URLs, once all replicas are ready
+    ready_at = None  # when every replica in the session was ready
     last_active = None  # last poll that saw activity
     served = None  # finished requests (all replicas) at the previous poll
     last_usage, last_cpu = time.monotonic(), cpu_usec()
@@ -105,6 +135,20 @@ def main():
         except OSError:
             continue  # still loading the model
         now = time.monotonic()
+        own_ready_at = own_ready_at or now
+        if peers is None:
+            peers = peer_urls()
+            if peers is None:
+                if now - own_ready_at > PAIR_TIMEOUT:
+                    stop(f"the other replicas were not ready {PAIR_TIMEOUT:.0f}s after this one",
+                         PAIR_MARKER)
+                continue
+            print(f"=== all {SESSION_REPLICAS} replicas ready", flush=True)
+        for url in peers:
+            try:  # a peer that stopped answering is the sweep's problem, not ours
+                texts.append(urllib.request.urlopen(url, timeout=10).read().decode())
+            except OSError:
+                pass
         ready_at = ready_at or now
         done = sum(metric(t, "request_success_total") for t in texts)
         busy = sum(metric(t, "num_requests_running") + metric(t, "num_requests_waiting") for t in texts)

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Entrypoint of the vLLM pod on Nautilus. The pod holds every replica of a
-# session: one `vllm serve` per GPU, replica i on GPU i and port 8000+i, so all
-# replicas start together on one node (separate pods got their GPUs hours apart).
+# Entrypoint of a vLLM pod on Nautilus: one `vllm serve` per GPU in the pod,
+# replica i on GPU i and port 8000+i. Sessions run one pod per replica (N_REPLICAS=1).
 #
 # Records the environment in the pod log (read back later by gpu/record-env.sh,
 # even after the pod has exited), starts the replicas with the given arguments,
 # and stops them all once they have been idle for a while, so a finished or
 # abandoned session frees its GPUs without anyone running kubectl. Exits 0 on an
-# idle stop. If any replica exits on its own, the others are stopped too and the
-# pod fails: a session with a missing replica is no use.
+# idle stop, and 42 if the other pods' replicas were not ready in time (the Job
+# then retries; see vllm-job.yaml). If any replica exits on its own, the others
+# are stopped too and the pod fails: a session with a missing replica is no use.
 set -u
 
 n=$(nvidia-smi -L | wc -l)
@@ -36,6 +36,10 @@ wait -n "${pids[@]}"
 code=$?
 kill "${pids[@]}" 2>/dev/null
 wait "${pids[@]}" 2>/dev/null
+if [[ -f /tmp/pair-timeout ]]; then
+  echo "=== stopped waiting alone: $(cat /tmp/pair-timeout)"
+  exit 42
+fi
 if [[ -f /tmp/idle-exit ]]; then
   echo "=== stopped after being idle: $(cat /tmp/idle-exit)"
   exit 0
