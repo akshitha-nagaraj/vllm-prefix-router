@@ -9,11 +9,11 @@
 # waited 7 hours once and then more than 40 hours without ever starting.
 #
 # The replicas must run together, and a lone replica holding a GPU is waste. So
-# each pod, once its own replica is ready, waits up to PAIR_TIMEOUT (15 minutes)
+# each pod, once its own replica is ready, waits up to PAIR_TIMEOUT (60 minutes)
 # for the other replicas to be ready too (gpu/scripts/idle_exit.py). If they
 # aren't, it gives its GPU back and exits with code 42, and the Job starts a new
 # pod that waits for a GPU again. The podFailurePolicy below counts those exits
-# against backoffLimit, so at most 4 lone waits (about 80 GPU-minutes) happen
+# against backoffLimit, so at most 3 lone waits (about 3.5 GPU-hours with model load) happen
 # before the Job gives up. Any other failure fails the Job at once. Before this,
 # with separate pods on 2026-12-09, a lone replica's clean exit counted as done
 # and was never replaced; exit code 42 is a failure, so it is replaced.
@@ -42,7 +42,7 @@ spec:
   # One pod per replica (start-session.sh fills in N_REPLICAS).
   parallelism: N_REPLICAS
   completions: N_REPLICAS
-  backoffLimit: 3 # lone waits (exit 42) allowed before giving up; see above
+  backoffLimit: 2 # retries after a lone wait (exit 42) before giving up; see above
   podFailurePolicy:
     rules:
       - action: Ignore # evicted or preempted: replace it without counting
@@ -127,7 +127,7 @@ spec:
             - name: PEERS_HOST # the headless Service: resolves to every ready replica
               value: vllm
             - name: PAIR_TIMEOUT # seconds to wait for the other replicas once ready
-              value: "900"
+              value: "3600"
           ports:
             - containerPort: 8000
           resources:
