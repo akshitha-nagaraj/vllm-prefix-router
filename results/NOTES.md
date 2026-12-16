@@ -126,3 +126,19 @@ Round-robin, 2 replicas of Qwen2.5-7B-Instruct, one pod with 2 NVIDIA A10s on on
 - **The load generator may limit the higher rates.** It is one Python process on 1 CPU, and at 16 sessions/s it already sends about 48 requests per second. Its CPU use was not measured. If it saturates, latency would rise because of the client, not the replicas.
 - **Hit rate is higher than on CPU** (about 87% against about 75% for `calib8-*`). Not explained yet.
 - **Usage over the session.** CPU peaked at 2.8 of the 8 cores requested (median 0.3). Memory stayed near 21.7GB of 40Gi, of which only 5.4GB could not be reclaimed. Both GPUs reached 100% utilization during runs.
+
+### Higher rates (`gpucalib-rate32/64/128-*`)
+
+Same workload and policy, on 2026-12-16. Each replica was its own pod with 1 A10, 3 CPUs and 16Gi, on two different unl nodes. The second replica was ready 20 minutes after the first. The routers ran image `c8550a3` (the same routing plus `/metrics`), and the sweep recorded router and vLLM metrics every 5 seconds (`results/metrics/`).
+
+| Sessions/s | Requests | Succeeded | TTFT p50 | TTFT p95 | Total p50 | Total p95 | Hit rate |
+|---|---|---|---|---|---|---|---|
+| 32 | 11,490 | 11,478 | 4.37s | 15.11s | 12.85s | 21.90s | 86.6% |
+| 64 | 22,974 | 22,153 | 8.49s | 18.27s | 15.94s | 27.84s | 85.8% |
+| 128 | 45,738 | 44,481 | 8.75s | 17.95s | 15.94s | 26.99s | 86.0% |
+
+- **The knee is between 16 and 32 sessions/s.** Median total latency goes from 0.42s at 16 to 12.85s at 32. The pair completes about 50 requests per second at 32, 64 and 128 alike, so that is its capacity with 4 system prompts. At 16 sessions/s it already handled about 44 per second.
+- **The replicas are the bottleneck.** Each vLLM replica had up to about 190 requests waiting at 32 sessions/s and about 300 at 64 and 128, with about 220 running. Runs meant to last 120 seconds took 229, 442 and 885 seconds to drain.
+- **The load generator was also at its limit.** It used about 1 CPU (median 1,005 millicores at every rate, of 2 requested), which is all one Python process can use. With the replicas queueing hundreds of requests this does not change where the knee is, but rates above 16 sessions/s say little beyond that.
+- **Failures above the knee.** 12 at 32, 821 at 64 and 1,257 at 128, mostly client timeouts (status 0) plus a few 502s from the router.
+- **Usage per replica pod.** CPU peaked at 1.4 of 3 cores (median about 0.2, including the wait for the other replica). Memory sat near the 16Gi limit, but only about 2.8GB could not be reclaimed. GPU utilization reached 100% during runs.
