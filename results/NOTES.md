@@ -142,3 +142,14 @@ Same workload and policy, on 2026-12-16. Each replica was its own pod with 1 A10
 - **The load generator was also at its limit.** It used about 1 CPU (median 1,005 millicores at every rate, of 2 requested), which is all one Python process can use. With the replicas queueing hundreds of requests this does not change where the knee is, but rates above 16 sessions/s say little beyond that.
 - **Failures above the knee.** 12 at 32, 821 at 64 and 1,257 at 128, mostly client timeouts (status 0) plus a few 502s from the router.
 - **Usage per replica pod.** CPU peaked at 1.4 of 3 cores (median about 0.2, including the wait for the other replica). Memory sat near the 16Gi limit, but only about 2.8GB could not be reclaimed. GPU utilization reached 100% during runs.
+
+## GPU G1, two replicas (`gpu2r-*`)
+
+The GPU counterpart to `final-*`. Same workload, the same 4 prompt counts and 3 policies with 3 repeats, 36 runs, at `SESSION_RATE=16` (just below the 16 to 32 knee in `gpucalib-*`, as 0.8 was on CPU). Each replica was its own pod with 1 A10 and its KV cache capped at the CPU run's 43,680 tokens. Routers on image `c8550a3`, `CHUNKS_PER_BACKEND=1300` as on CPU. Run on 2026-12-16, from 05:56 to 07:52 UTC. The second replica was ready 10 minutes after the first. Policy order rotated between blocks, with a 60s pause after each run. `results/analyze.py gpu2r` produces `gpu2r-summary.md` and the charts in `figures/`.
+
+- **Health.** 2 of 207,144 requests failed. No pod restarted. The load generator used a median of 0.17 to 0.22 CPU per run, far from its limit. GPU utilization was at 100% for most of each run, and vLLM CPU peaked under 0.5 cores.
+- **Hit rate gap matches CPU.** Cache-aware over round-robin is +3.5 points at N=4, +3.7 at 16, +5.5 at 64 and +16.6 at 128. On CPU it was +1.3, +4.3, +12.6 and +16.3.
+- **The latency gain is only large at N=128.** There round-robin has a TTFT p50 of 0.45s against 0.14s for cache-aware, and p95 1.85s against 0.33s. From N=4 to N=64 every policy is between 0.11s and 0.13s at p50. On CPU cache-aware was faster at N=64 as well (4.20s against 7.20s). A likely reason is that prefill on a GPU is cheap enough that the extra misses at N=64 do not add a queue, while at N=128 round-robin's hit rate drops to 67% and the replicas start to back up.
+- **Round-robin at N=128 varies a lot between repeats** (p95 from 0.75s to 3.79s). Cache-aware's runs at N=128 sit within 0.02s of each other.
+- **Hybrid is again behind cache-aware** at N=64 and N=128, in hit rate and latency, as on CPU. At N=128 it is 77.6% and 0.21s p50, against 83.4% and 0.14s.
+- **Hit rates are higher than on CPU in every configuration**, as in calibration (for example 87.8% against 78.0% for round-robin at N=4). Not explained yet.
