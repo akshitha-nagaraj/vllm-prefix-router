@@ -50,5 +50,7 @@ for k in dict.fromkeys(k for r in rows for k in r):
   for pod in $(kubectl get pods -l app=router -o name) $(kubectl get pods -l app=sweep -o name); do
     pod_info "$pod"
   done
+  echo "## router table size"
+  kubectl get pods -l app=router -o jsonpath='{range .items[*]}{.metadata.name} CHUNKS_PER_BACKEND={.spec.containers[0].env[?(@.name=="CHUNKS_PER_BACKEND")].value}{"\n"}{end}'
 } > "$out"
 cat "$out"
