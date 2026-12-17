@@ -124,7 +124,7 @@ Round-robin, 2 replicas of Qwen2.5-7B-Instruct, one pod with 2 NVIDIA A10s on on
 
 - **No knee yet.** Latency rises slowly up to 16 sessions/s, 10 to 20 times the CPU knee (between 0.8 and 1.6 sessions/s), with no jump like the one on CPU. Every request succeeded and the two replicas split the load evenly. Finding the knee needs higher rates (`gpu/runs/gpucalib2.txt`).
 - **The load generator may limit the higher rates.** It is one Python process on 1 CPU, and at 16 sessions/s it already sends about 48 requests per second. Its CPU use was not measured. If it saturates, latency would rise because of the client, not the replicas.
-- **Hit rate is higher than on CPU** (about 87% against about 75% for `calib8-*`). Not explained yet.
+- **Hit rate is higher than on CPU** (about 87% against about 75% for `calib8-*`). Most likely the cache block size, see `gpu2r-*` below.
 - **Usage over the session.** CPU peaked at 2.8 of the 8 cores requested (median 0.3). Memory stayed near 21.7GB of 40Gi, of which only 5.4GB could not be reclaimed. Both GPUs reached 100% utilization during runs.
 
 ### Higher rates (`gpucalib-rate32/64/128-*`)
@@ -152,7 +152,8 @@ The GPU counterpart to `final-*`. Same workload, the same 4 prompt counts and 3 
 - **The latency gain is only large at N=128.** There round-robin has a TTFT p50 of 0.45s against 0.14s for cache-aware, and p95 1.85s against 0.33s. From N=4 to N=64 every policy is between 0.11s and 0.13s at p50. On CPU cache-aware was faster at N=64 as well (4.20s against 7.20s). A likely reason is that prefill on a GPU is cheap enough that the extra misses at N=64 do not add a queue, while at N=128 round-robin's hit rate drops to 67% and the replicas start to back up.
 - **Round-robin at N=128 varies a lot between repeats** (p95 from 0.75s to 3.79s). Cache-aware's runs at N=128 sit within 0.02s of each other.
 - **Hybrid is again behind cache-aware** at N=64 and N=128, in hit rate and latency, as on CPU. At N=128 it is 77.6% and 0.21s p50, against 83.4% and 0.14s.
-- **Hit rates are higher than on CPU in every configuration**, as in calibration (for example 87.8% against 78.0% for round-robin at N=4). Not explained yet.
+- **Hit rates are higher than on CPU in every configuration**, as in calibration (for example 87.8% against 78.0% for round-robin at N=4). Most likely the cache block size. Neither setup sets `--block-size`, and in vLLM v0.31.0 the CPU backend defaults to 128 tokens (`vllm/platforms/cpu.py`) while the GPU uses the general default of 16 (`vllm/config/cache.py`). vLLM only reuses whole blocks, so each prompt loses on average about half a block. With about 477 tokens per prompt (prompt tokens over requests, the same on both) that is about 13.4 points at 128 and 1.7 at 16, a predicted gap of about 11.7 points against 9.8 measured at N=4. The block size was not confirmed from the GPU pods' logs, which were not saved.
+- **The hit-rate gain at N=64 is smaller than on CPU** (+5.5 against +12.6), while at N=128 it is about the same. Possibly the same cause. With 16-token blocks less of the 43,680-token cache goes to partly filled blocks, so round-robin's duplication starts to hurt at a larger prompt count. Not tested. `results/analyze.py compare final gpu2r` draws both gains side by side.
 
 ## GPU G4, router table sized to the cache (`gpu2r-t2500-*`)
 

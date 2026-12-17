@@ -131,11 +131,15 @@ These are means of 3 runs. The per-run ranges are in [`results/gpu2r-summary.md`
 
 **What the GPU results show**
 
-- **The cache mechanism carries over.** Cache-aware's hit-rate lead grows with the number of prompts on GPU as it did on CPU, and at 128 prompts it is almost the same size.
+- **The cache mechanism carries over, but cache pressure starts later.** Cache-aware's hit-rate lead grows with the number of prompts on GPU as it did on CPU, and at 128 prompts it is almost the same size (+16.6 against +16.3 percentage points). At 64 prompts it is much smaller (+5.5 against +12.6). A likely reason is the block size below. With 16-token blocks less of each replica's cache is lost to partly filled blocks, so the same 43,680 tokens hold more prompts and round-robin's duplication only starts to hurt at 128. This has not been tested directly.
 - **A cache miss is cheap on GPU until the replicas start to queue.** At 64 prompts round-robin misses 5.5 points more of the prompt tokens, but prefill on an A10 is fast enough that this barely shows in latency. At 128 prompts round-robin's hit rate falls to 67% and its median and tail latency rise sharply, while cache-aware stays close to its 4-prompt latency. On CPU, where a miss is expensive, the latency gap was already large at 64 prompts.
 - **Round-robin's tail latency at 128 prompts is noisy.** Its three runs had a p95 between 0.75s and 3.79s. Cache-aware's three runs were within 0.02s of each other.
 - **Hybrid again trails cache-aware** at 64 and 128 prompts, in both hit rate and latency.
-- **Hit rates are higher than on CPU in every configuration.** Round-robin at 4 prompts is at 87.8% here against 78.0% on CPU. This is not explained yet, so compare policies within a table rather than hit rates across the two tables.
+- **Hit rates are higher than on CPU in every configuration, most likely because of vLLM's cache block size.** vLLM only reuses whole blocks of cached tokens. Neither setup sets the block size, so the CPU backend used its default of 128 tokens and the GPU used 16 (vLLM v0.31.0 source). The uncached tail of each prompt averages about half a block, which is about 13.4 percentage points of a 477-token prompt with 128-token blocks and 1.7 with 16-token blocks. That predicts a gap of about 11.7 points, and the measured gap at 4 prompts, where the cache is not under pressure, is 9.8 (87.8% against 78.0% for round-robin). So compare policies within a table rather than hit rates across the two tables.
+
+The chart below puts the two runs side by side as cache-aware relative to round-robin, so the 50 times difference in absolute latency drops out. The dashed line marks no difference.
+
+![Cache-aware against round-robin, CPU and GPU](results/figures/compare-final-gpu2r.png)
 
 **A router table sized to the cache.** The router remembers a fixed number of prompt chunks per replica (`CHUNKS_PER_BACKEND=1300`, the same as on CPU), which holds fewer tokens than each vLLM cache. In a separate session with the table raised to 2,500, cache-aware at 128 prompts reached an 88.4% hit rate (against 83.4%) and a p95 time to first token of 0.21s (against 0.33s), with little change at 64 prompts. Round-robin, which does not use the table, gave the same hit rates as in the main run, a check that results are consistent across sessions. Details are in [`results/gpu2r-t2500-summary.md`](results/gpu2r-t2500-summary.md) and [`results/NOTES.md`](results/NOTES.md).
 
