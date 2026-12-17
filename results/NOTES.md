@@ -153,3 +153,13 @@ The GPU counterpart to `final-*`. Same workload, the same 4 prompt counts and 3 
 - **Round-robin at N=128 varies a lot between repeats** (p95 from 0.75s to 3.79s). Cache-aware's runs at N=128 sit within 0.02s of each other.
 - **Hybrid is again behind cache-aware** at N=64 and N=128, in hit rate and latency, as on CPU. At N=128 it is 77.6% and 0.21s p50, against 83.4% and 0.14s.
 - **Hit rates are higher than on CPU in every configuration**, as in calibration (for example 87.8% against 78.0% for round-robin at N=4). Not explained yet.
+
+## GPU G4, router table sized to the cache (`gpu2r-t2500-*`)
+
+Same as `gpu2r-*` except the routers ran with `CHUNKS_PER_BACKEND=2500` instead of 1300 (recorded in each run's `env.txt`), so the router remembers about as many tokens as each vLLM cache holds. N=64 and 128 only, 3 policies, 3 repeats, 18 runs, on 2026-12-17 from 02:38 to 03:36 UTC. A separate experiment, compared with G1 but not merged with it. `results/analyze.py gpu2r-t2500` produces `gpu2r-t2500-summary.md`.
+
+- **Health.** All 104,130 requests succeeded. One replica waited alone for the full 60 minutes on 2026-12-16 (ready at 21:59, gave its GPU back at 23:00) before the pair that ran was ready 1.5 minutes apart.
+- **The larger table helps cache-aware at N=128.** Hit rate goes from 83.4% in G1 to 88.4%, TTFT p50 from 0.14s to 0.11s and p95 from 0.33s to 0.21s, with all three repeats within 0.3 points of each other. So in G1 the router's table was running out before the vLLM caches did at N=128.
+- **Little change at N=64** (cache-aware 90.1% in G1, 90.4% here), where the smaller table was already enough.
+- **Hybrid gains less** (77.6% to 80.6% at N=128) and still trails cache-aware.
+- **Round-robin, which ignores the table, matches G1 in hit rate** (66.8% in G1, 66.9% here at N=128; 84.6% and 84.7% at N=64). Its N=128 p95 again varies a lot between repeats (0.72s to 5.03s, against 0.75s to 3.79s in G1), so tail latency for round-robin at N=128 is noisy across sessions while hit rate is not.

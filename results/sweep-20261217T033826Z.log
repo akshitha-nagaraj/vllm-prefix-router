@@ -1,0 +1,159 @@
+2026-12-09T21:35:05Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-09T21:35:35Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-09T23:46:55Z 1 of 2 replicas ready; waiting up to 1800s for the rest
+2026-12-10T00:17:04Z only 0 of 2 replicas ready 1800s after the first; giving up
+2026-12-10T00:17:24Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-10T02:04:20Z 1 of 2 replicas ready; waiting up to 1800s for the rest
+2026-12-10T08:52:39Z sweep /runs/gpucalib.txt: waiting for 2 ready replicas of vllm
+2026-12-10T15:49:31Z all 2 replicas ready
+2026-12-10T15:49:31Z run gpucalib-rate1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=1 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T15:51:38Z done gpucalib-rate1-round_robin: requests: 345 ok: 345  per replica: {'10.244.99.254:8000': 173, '10.244.99.254:8001': 172} prefix cache hit rate: 86.1% overall, 10.244.99.254:8000 86.4%, 10.244.99.254:8001 85.8% 
+2026-12-10T15:52:38Z run gpucalib-rate2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=2 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T15:54:46Z done gpucalib-rate2-round_robin: requests: 702 ok: 702  per replica: {'10.244.99.254:8000': 351, '10.244.99.254:8001': 351} prefix cache hit rate: 87.0% overall, 10.244.99.254:8000 86.9%, 10.244.99.254:8001 87.0% 
+2026-12-10T15:55:47Z run gpucalib-rate4-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=4 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T15:58:07Z done gpucalib-rate4-round_robin: requests: 1473 ok: 1473  per replica: {'10.244.99.254:8000': 737, '10.244.99.254:8001': 736} prefix cache hit rate: 87.6% overall, 10.244.99.254:8000 87.4%, 10.244.99.254:8001 87.8% 
+2026-12-10T15:59:07Z run gpucalib-rate8-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=8 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T16:01:20Z done gpucalib-rate8-round_robin: requests: 2958 ok: 2958  per replica: {'10.244.99.254:8000': 1479, '10.244.99.254:8001': 1479} prefix cache hit rate: 87.7% overall, 10.244.99.254:8000 87.7%, 10.244.99.254:8001 87.6% 
+2026-12-10T16:02:20Z run gpucalib-rate16-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-10T16:04:33Z done gpucalib-rate16-round_robin: requests: 5748 ok: 5748  per replica: {'10.244.99.254:8000': 2874, '10.244.99.254:8001': 2874} prefix cache hit rate: 87.9% overall, 10.244.99.254:8000 88.0%, 10.244.99.254:8001 87.8% 
+2026-12-10T16:04:33Z sweep /runs/gpucalib.txt finished
+2026-12-10T19:53:10Z sweep /runs/gpucalib2.txt: waiting for 2 ready replicas of vllm
+2026-12-11T22:12:13Z sweep /runs/gpucalib2.txt: waiting for 2 ready replicas of vllm
+2026-12-12T02:36:20Z sweep /runs/gpucalib2.txt: waiting for 2 ready replicas of vllm
+2026-12-14T19:24:07Z sweep /runs/gpucalib2.txt: waiting for 2 ready replicas of vllm
+2026-12-14T19:38:09Z 1 of 2 replicas ready
+2026-12-14T19:53:22Z 0 of 2 replicas ready
+2026-12-14T20:27:51Z 1 of 2 replicas ready
+2026-12-14T20:42:49Z 0 of 2 replicas ready
+2026-12-14T23:03:06Z 1 of 2 replicas ready
+2026-12-14T23:18:19Z 0 of 2 replicas ready
+2026-12-14T23:47:42Z 1 of 2 replicas ready
+2026-12-15T00:02:55Z 0 of 2 replicas ready
+2026-12-16T00:27:42Z sweep /runs/gpucalib2.txt: waiting for 2 ready replicas of vllm
+2026-12-16T03:10:43Z 1 of 2 replicas ready
+2026-12-16T03:30:30Z all 2 replicas ready
+2026-12-16T03:30:30Z run gpucalib-rate32-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=32 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T03:34:20Z done gpucalib-rate32-round_robin: requests: 11490 ok: 11478  per replica: {'10.244.168.170:8000': 5740, '10.244.45.241:8000': 5738, '': 12} prefix cache hit rate: 86.6% overall, 10.244.168.170:8000 86.6%, 10.244.45.241:8000 86.6% loadgen cpu_millicores: max=1074 median=1004 samples=45 
+2026-12-16T03:35:20Z run gpucalib-rate64-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=64 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T03:42:44Z done gpucalib-rate64-round_robin: requests: 22974 ok: 22153  per replica: {'10.244.168.170:8000': 11077, '10.244.45.241:8000': 11076, '': 821} prefix cache hit rate: 85.8% overall, 10.244.168.170:8000 85.8%, 10.244.45.241:8000 85.8% loadgen cpu_millicores: max=1090 median=1005 samples=88 
+2026-12-16T03:43:44Z run gpucalib-rate128-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=128 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T03:58:31Z done gpucalib-rate128-round_robin: requests: 45738 ok: 44481  per replica: {'10.244.45.241:8000': 22244, '10.244.168.170:8000': 22237, '': 1257} prefix cache hit rate: 86.0% overall, 10.244.168.170:8000 86.0%, 10.244.45.241:8000 86.0% loadgen cpu_millicores: max=1086 median=1005 samples=177 
+2026-12-16T03:58:31Z sweep /runs/gpucalib2.txt finished
+2026-12-16T05:21:12Z sweep /runs/gpu2r.txt: waiting for 2 ready replicas of vllm
+2026-12-16T05:46:59Z 1 of 2 replicas ready
+2026-12-16T05:56:52Z all 2 replicas ready
+2026-12-16T05:56:52Z run gpu2r-n4-rep1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T05:59:05Z done gpu2r-n4-rep1-round_robin: requests: 5748 ok: 5748  per replica: {'10.244.103.242:8000': 2874, '10.244.99.250:8000': 2874} prefix cache hit rate: 87.8% overall, 10.244.103.242:8000 87.8%, 10.244.99.250:8000 87.7% loadgen cpu_millicores: max=218 median=171 samples=26 
+2026-12-16T06:00:05Z run gpu2r-n4-rep1-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:02:17Z done gpu2r-n4-rep1-cache_aware: requests: 5748 ok: 5748  per replica: {'10.244.103.242:8000': 2901, '10.244.99.250:8000': 2847} prefix cache hit rate: 91.4% overall, 10.244.103.242:8000 91.2%, 10.244.99.250:8000 91.6% loadgen cpu_millicores: max=217 median=172 samples=26 
+2026-12-16T06:03:18Z run gpu2r-n4-rep1-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:05:30Z done gpu2r-n4-rep1-hybrid: requests: 5748 ok: 5748  per replica: {'10.244.103.242:8000': 2833, '10.244.99.250:8000': 2915} prefix cache hit rate: 90.5% overall, 10.244.103.242:8000 90.5%, 10.244.99.250:8000 90.6% loadgen cpu_millicores: max=209 median=175 samples=26 
+2026-12-16T06:06:30Z run gpu2r-n16-rep1-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:08:44Z done gpu2r-n16-rep1-cache_aware: requests: 5784 ok: 5784  per replica: {'10.244.103.242:8000': 2559, '10.244.99.250:8000': 3225} prefix cache hit rate: 91.3% overall, 10.244.103.242:8000 91.5%, 10.244.99.250:8000 91.2% loadgen cpu_millicores: max=211 median=175 samples=26 
+2026-12-16T06:09:44Z run gpu2r-n16-rep1-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:11:57Z done gpu2r-n16-rep1-hybrid: requests: 5784 ok: 5784  per replica: {'10.244.103.242:8000': 2870, '10.244.99.250:8000': 2914} prefix cache hit rate: 90.3% overall, 10.244.103.242:8000 90.2%, 10.244.99.250:8000 90.3% loadgen cpu_millicores: max=216 median=178 samples=26 
+2026-12-16T06:12:58Z run gpu2r-n16-rep1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:15:11Z done gpu2r-n16-rep1-round_robin: requests: 5784 ok: 5784  per replica: {'10.244.99.250:8000': 2892, '10.244.103.242:8000': 2892} prefix cache hit rate: 87.5% overall, 10.244.103.242:8000 87.4%, 10.244.99.250:8000 87.6% loadgen cpu_millicores: max=269 median=183 samples=26 
+2026-12-16T06:16:11Z run gpu2r-n64-rep1-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:18:27Z done gpu2r-n64-rep1-hybrid: requests: 5799 ok: 5799  per replica: {'10.244.99.250:8000': 2904, '10.244.103.242:8000': 2895} prefix cache hit rate: 87.2% overall, 10.244.103.242:8000 87.4%, 10.244.99.250:8000 87.1% loadgen cpu_millicores: max=231 median=169 samples=27 
+2026-12-16T06:19:27Z run gpu2r-n64-rep1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:21:43Z done gpu2r-n64-rep1-round_robin: requests: 5799 ok: 5799  per replica: {'10.244.99.250:8000': 2899, '10.244.103.242:8000': 2900} prefix cache hit rate: 84.5% overall, 10.244.103.242:8000 84.6%, 10.244.99.250:8000 84.4% loadgen cpu_millicores: max=256 median=177 samples=27 
+2026-12-16T06:22:43Z run gpu2r-n64-rep1-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:24:59Z done gpu2r-n64-rep1-cache_aware: requests: 5799 ok: 5799  per replica: {'10.244.103.242:8000': 2815, '10.244.99.250:8000': 2984} prefix cache hit rate: 90.1% overall, 10.244.103.242:8000 90.1%, 10.244.99.250:8000 90.0% loadgen cpu_millicores: max=226 median=180 samples=27 
+2026-12-16T06:25:59Z run gpu2r-n128-rep1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:28:24Z done gpu2r-n128-rep1-round_robin: requests: 5778 ok: 5778  per replica: {'10.244.99.250:8000': 2889, '10.244.103.242:8000': 2889} prefix cache hit rate: 63.5% overall, 10.244.103.242:8000 62.6%, 10.244.99.250:8000 64.5% loadgen cpu_millicores: max=450 median=208 samples=28 
+2026-12-16T06:29:24Z run gpu2r-n128-rep1-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:31:36Z done gpu2r-n128-rep1-cache_aware: requests: 5778 ok: 5778  per replica: {'10.244.99.250:8000': 2897, '10.244.103.242:8000': 2881} prefix cache hit rate: 83.5% overall, 10.244.103.242:8000 83.5%, 10.244.99.250:8000 83.5% loadgen cpu_millicores: max=280 median=177 samples=26 
+2026-12-16T06:32:36Z run gpu2r-n128-rep1-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:34:48Z done gpu2r-n128-rep1-hybrid: requests: 5778 ok: 5778  per replica: {'10.244.99.250:8000': 2931, '10.244.103.242:8000': 2847} prefix cache hit rate: 77.8% overall, 10.244.103.242:8000 77.5%, 10.244.99.250:8000 78.0% loadgen cpu_millicores: max=286 median=187 samples=26 
+2026-12-16T06:35:49Z run gpu2r-n4-rep2-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:38:06Z done gpu2r-n4-rep2-cache_aware: requests: 5748 ok: 5748  per replica: {'10.244.103.242:8000': 2973, '10.244.99.250:8000': 2775} prefix cache hit rate: 91.3% overall, 10.244.103.242:8000 91.3%, 10.244.99.250:8000 91.3% loadgen cpu_millicores: max=250 median=183 samples=27 
+2026-12-16T06:39:07Z run gpu2r-n4-rep2-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:41:25Z done gpu2r-n4-rep2-hybrid: requests: 5748 ok: 5748  per replica: {'10.244.103.242:8000': 2862, '10.244.99.250:8000': 2886} prefix cache hit rate: 90.1% overall, 10.244.103.242:8000 90.2%, 10.244.99.250:8000 90.1% loadgen cpu_millicores: max=228 median=188 samples=27 
+2026-12-16T06:42:25Z run gpu2r-n4-rep2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:44:43Z done gpu2r-n4-rep2-round_robin: requests: 5748 ok: 5748  per replica: {'10.244.99.250:8000': 2874, '10.244.103.242:8000': 2874} prefix cache hit rate: 87.2% overall, 10.244.103.242:8000 87.3%, 10.244.99.250:8000 87.2% loadgen cpu_millicores: max=232 median=186 samples=27 
+2026-12-16T06:45:43Z run gpu2r-n16-rep2-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:47:53Z done gpu2r-n16-rep2-hybrid: requests: 5793 ok: 5793  per replica: {'10.244.103.242:8000': 2869, '10.244.99.250:8000': 2924} prefix cache hit rate: 90.0% overall, 10.244.103.242:8000 90.0%, 10.244.99.250:8000 90.1% loadgen cpu_millicores: max=227 median=179 samples=25 
+2026-12-16T06:48:53Z run gpu2r-n16-rep2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:51:03Z done gpu2r-n16-rep2-round_robin: requests: 5793 ok: 5793  per replica: {'10.244.103.242:8000': 2897, '10.244.99.250:8000': 2896} prefix cache hit rate: 87.4% overall, 10.244.103.242:8000 87.6%, 10.244.99.250:8000 87.3% loadgen cpu_millicores: max=212 median=178 samples=25 
+2026-12-16T06:52:03Z run gpu2r-n16-rep2-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:54:13Z done gpu2r-n16-rep2-cache_aware: requests: 5793 ok: 5793  per replica: {'10.244.103.242:8000': 2304, '10.244.99.250:8000': 3489} prefix cache hit rate: 91.2% overall, 10.244.103.242:8000 91.0%, 10.244.99.250:8000 91.3% loadgen cpu_millicores: max=217 median=186 samples=25 
+2026-12-16T06:55:14Z run gpu2r-n64-rep2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T06:57:36Z done gpu2r-n64-rep2-round_robin: requests: 5853 ok: 5853  per replica: {'10.244.103.242:8000': 2927, '10.244.99.250:8000': 2926} prefix cache hit rate: 84.8% overall, 10.244.103.242:8000 84.9%, 10.244.99.250:8000 84.7% loadgen cpu_millicores: max=234 median=180 samples=28 
+2026-12-16T06:58:37Z run gpu2r-n64-rep2-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:01:00Z done gpu2r-n64-rep2-cache_aware: requests: 5853 ok: 5853  per replica: {'10.244.99.250:8000': 2847, '10.244.103.242:8000': 3006} prefix cache hit rate: 90.1% overall, 10.244.103.242:8000 90.1%, 10.244.99.250:8000 90.2% loadgen cpu_millicores: max=251 median=194 samples=28 
+2026-12-16T07:02:00Z run gpu2r-n64-rep2-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:04:23Z done gpu2r-n64-rep2-hybrid: requests: 5853 ok: 5853  per replica: {'10.244.99.250:8000': 2962, '10.244.103.242:8000': 2891} prefix cache hit rate: 87.3% overall, 10.244.103.242:8000 87.2%, 10.244.99.250:8000 87.4% loadgen cpu_millicores: max=232 median=170 samples=28 
+2026-12-16T07:05:23Z run gpu2r-n128-rep2-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:07:37Z done gpu2r-n128-rep2-cache_aware: requests: 5925 ok: 5924  per replica: {'10.244.103.242:8000': 2900, '10.244.99.250:8000': 3024, '': 1} prefix cache hit rate: 83.3% overall, 10.244.103.242:8000 83.1%, 10.244.99.250:8000 83.5% loadgen cpu_millicores: max=288 median=192 samples=26 
+2026-12-16T07:08:37Z run gpu2r-n128-rep2-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:10:51Z done gpu2r-n128-rep2-hybrid: requests: 5925 ok: 5925  per replica: {'10.244.103.242:8000': 2926, '10.244.99.250:8000': 2999} prefix cache hit rate: 77.5% overall, 10.244.103.242:8000 77.4%, 10.244.99.250:8000 77.6% loadgen cpu_millicores: max=287 median=190 samples=26 
+2026-12-16T07:11:51Z run gpu2r-n128-rep2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:14:06Z done gpu2r-n128-rep2-round_robin: requests: 5925 ok: 5924  per replica: {'10.244.103.242:8000': 2963, '10.244.99.250:8000': 2961, '': 1} prefix cache hit rate: 67.8% overall, 10.244.103.242:8000 66.9%, 10.244.99.250:8000 68.7% loadgen cpu_millicores: max=403 median=219 samples=26 
+2026-12-16T07:15:06Z run gpu2r-n4-rep3-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:17:19Z done gpu2r-n4-rep3-hybrid: requests: 5610 ok: 5610  per replica: {'10.244.103.242:8000': 2754, '10.244.99.250:8000': 2856} prefix cache hit rate: 91.1% overall, 10.244.103.242:8000 91.0%, 10.244.99.250:8000 91.2% loadgen cpu_millicores: max=206 median=172 samples=26 
+2026-12-16T07:18:19Z run gpu2r-n4-rep3-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:20:32Z done gpu2r-n4-rep3-round_robin: requests: 5610 ok: 5610  per replica: {'10.244.103.242:8000': 2805, '10.244.99.250:8000': 2805} prefix cache hit rate: 88.3% overall, 10.244.103.242:8000 88.3%, 10.244.99.250:8000 88.4% loadgen cpu_millicores: max=224 median=179 samples=26 
+2026-12-16T07:21:32Z run gpu2r-n4-rep3-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=4 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:23:44Z done gpu2r-n4-rep3-cache_aware: requests: 5610 ok: 5610  per replica: {'10.244.103.242:8000': 2880, '10.244.99.250:8000': 2730} prefix cache hit rate: 91.2% overall, 10.244.103.242:8000 91.5%, 10.244.99.250:8000 91.0% loadgen cpu_millicores: max=193 median=170 samples=26 
+2026-12-16T07:24:45Z run gpu2r-n16-rep3-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:26:55Z done gpu2r-n16-rep3-round_robin: requests: 5655 ok: 5655  per replica: {'10.244.103.242:8000': 2828, '10.244.99.250:8000': 2827} prefix cache hit rate: 87.5% overall, 10.244.103.242:8000 87.5%, 10.244.99.250:8000 87.4% loadgen cpu_millicores: max=258 median=178 samples=25 
+2026-12-16T07:27:55Z run gpu2r-n16-rep3-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:30:05Z done gpu2r-n16-rep3-cache_aware: requests: 5655 ok: 5655  per replica: {'10.244.103.242:8000': 2754, '10.244.99.250:8000': 2901} prefix cache hit rate: 91.3% overall, 10.244.103.242:8000 91.3%, 10.244.99.250:8000 91.2% loadgen cpu_millicores: max=222 median=168 samples=25 
+2026-12-16T07:31:06Z run gpu2r-n16-rep3-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=16 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:33:16Z done gpu2r-n16-rep3-hybrid: requests: 5655 ok: 5655  per replica: {'10.244.103.242:8000': 2835, '10.244.99.250:8000': 2820} prefix cache hit rate: 90.6% overall, 10.244.103.242:8000 90.6%, 10.244.99.250:8000 90.5% loadgen cpu_millicores: max=206 median=168 samples=25 
+2026-12-16T07:34:16Z run gpu2r-n64-rep3-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:36:29Z done gpu2r-n64-rep3-cache_aware: requests: 5643 ok: 5643  per replica: {'10.244.103.242:8000': 2868, '10.244.99.250:8000': 2775} prefix cache hit rate: 90.1% overall, 10.244.103.242:8000 89.9%, 10.244.99.250:8000 90.2% loadgen cpu_millicores: max=232 median=165 samples=26 
+2026-12-16T07:37:29Z run gpu2r-n64-rep3-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:39:42Z done gpu2r-n64-rep3-hybrid: requests: 5643 ok: 5643  per replica: {'10.244.103.242:8000': 2799, '10.244.99.250:8000': 2844} prefix cache hit rate: 87.4% overall, 10.244.103.242:8000 87.4%, 10.244.99.250:8000 87.5% loadgen cpu_millicores: max=226 median=170 samples=26 
+2026-12-16T07:40:42Z run gpu2r-n64-rep3-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:42:55Z done gpu2r-n64-rep3-round_robin: requests: 5643 ok: 5643  per replica: {'10.244.103.242:8000': 2822, '10.244.99.250:8000': 2821} prefix cache hit rate: 84.4% overall, 10.244.103.242:8000 84.3%, 10.244.99.250:8000 84.4% loadgen cpu_millicores: max=217 median=171 samples=26 
+2026-12-16T07:43:55Z run gpu2r-n128-rep3-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:46:06Z done gpu2r-n128-rep3-hybrid: requests: 5712 ok: 5712  per replica: {'10.244.103.242:8000': 2821, '10.244.99.250:8000': 2891} prefix cache hit rate: 77.7% overall, 10.244.103.242:8000 77.7%, 10.244.99.250:8000 77.7% loadgen cpu_millicores: max=275 median=182 samples=26 
+2026-12-16T07:47:07Z run gpu2r-n128-rep3-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:49:19Z done gpu2r-n128-rep3-round_robin: requests: 5712 ok: 5712  per replica: {'10.244.103.242:8000': 2856, '10.244.99.250:8000': 2856} prefix cache hit rate: 69.1% overall, 10.244.103.242:8000 69.4%, 10.244.99.250:8000 68.9% loadgen cpu_millicores: max=283 median=184 samples=26 
+2026-12-16T07:50:20Z run gpu2r-n128-rep3-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-16T07:52:30Z done gpu2r-n128-rep3-cache_aware: requests: 5712 ok: 5712  per replica: {'10.244.103.242:8000': 2787, '10.244.99.250:8000': 2925} prefix cache hit rate: 83.5% overall, 10.244.103.242:8000 83.0%, 10.244.99.250:8000 84.0% loadgen cpu_millicores: max=281 median=177 samples=26 
+2026-12-16T07:52:30Z sweep /runs/gpu2r.txt finished
+2026-12-16T19:06:51Z sweep /runs/gpu2r-t2500.txt: waiting for 2 ready replicas of vllm
+2026-12-16T21:59:59Z 1 of 2 replicas ready
+2026-12-16T23:00:04Z 0 of 2 replicas ready
+2026-12-17T02:37:15Z 1 of 2 replicas ready
+2026-12-17T02:38:46Z all 2 replicas ready
+2026-12-17T02:38:47Z run gpu2r-t2500-n64-rep1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T02:41:02Z done gpu2r-t2500-n64-rep1-round_robin: requests: 5799 ok: 5799  per replica: {'10.244.174.156:8000': 2899, '10.244.158.212:8000': 2900} prefix cache hit rate: 84.7% overall, 10.244.158.212:8000 84.7%, 10.244.174.156:8000 84.7% loadgen cpu_millicores: max=258 median=177 samples=27 
+2026-12-17T02:42:03Z run gpu2r-t2500-n64-rep1-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T02:44:18Z done gpu2r-t2500-n64-rep1-cache_aware: requests: 5799 ok: 5799  per replica: {'10.244.158.212:8000': 3039, '10.244.174.156:8000': 2760} prefix cache hit rate: 90.4% overall, 10.244.158.212:8000 90.4%, 10.244.174.156:8000 90.3% loadgen cpu_millicores: max=253 median=183 samples=27 
+2026-12-17T02:45:19Z run gpu2r-t2500-n64-rep1-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T02:47:35Z done gpu2r-t2500-n64-rep1-hybrid: requests: 5799 ok: 5799  per replica: {'10.244.174.156:8000': 2871, '10.244.158.212:8000': 2928} prefix cache hit rate: 87.6% overall, 10.244.158.212:8000 87.6%, 10.244.174.156:8000 87.5% loadgen cpu_millicores: max=275 median=191 samples=27 
+2026-12-17T02:48:35Z run gpu2r-t2500-n128-rep1-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T02:50:46Z done gpu2r-t2500-n128-rep1-cache_aware: requests: 5778 ok: 5778  per replica: {'10.244.174.156:8000': 2796, '10.244.158.212:8000': 2982} prefix cache hit rate: 88.5% overall, 10.244.158.212:8000 88.5%, 10.244.174.156:8000 88.4% loadgen cpu_millicores: max=318 median=183 samples=26 
+2026-12-17T02:51:47Z run gpu2r-t2500-n128-rep1-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T02:53:58Z done gpu2r-t2500-n128-rep1-hybrid: requests: 5778 ok: 5778  per replica: {'10.244.158.212:8000': 2907, '10.244.174.156:8000': 2871} prefix cache hit rate: 81.2% overall, 10.244.158.212:8000 81.1%, 10.244.174.156:8000 81.3% loadgen cpu_millicores: max=342 median=218 samples=26 
+2026-12-17T02:54:59Z run gpu2r-t2500-n128-rep1-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=1 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T02:57:26Z done gpu2r-t2500-n128-rep1-round_robin: requests: 5778 ok: 5778  per replica: {'10.244.174.156:8000': 2889, '10.244.158.212:8000': 2889} prefix cache hit rate: 64.9% overall, 10.244.158.212:8000 67.0%, 10.244.174.156:8000 62.8% loadgen cpu_millicores: max=391 median=213 samples=29 
+2026-12-17T02:58:26Z run gpu2r-t2500-n64-rep2-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:00:49Z done gpu2r-t2500-n64-rep2-hybrid: requests: 5853 ok: 5853  per replica: {'10.244.158.212:8000': 2932, '10.244.174.156:8000': 2921} prefix cache hit rate: 87.6% overall, 10.244.158.212:8000 87.4%, 10.244.174.156:8000 87.8% loadgen cpu_millicores: max=268 median=214 samples=28 
+2026-12-17T03:01:50Z run gpu2r-t2500-n64-rep2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:04:12Z done gpu2r-t2500-n64-rep2-round_robin: requests: 5853 ok: 5853  per replica: {'10.244.158.212:8000': 2927, '10.244.174.156:8000': 2926} prefix cache hit rate: 84.7% overall, 10.244.158.212:8000 84.6%, 10.244.174.156:8000 84.8% loadgen cpu_millicores: max=245 median=191 samples=28 
+2026-12-17T03:05:13Z run gpu2r-t2500-n64-rep2-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:07:36Z done gpu2r-t2500-n64-rep2-cache_aware: requests: 5853 ok: 5853  per replica: {'10.244.174.156:8000': 3168, '10.244.158.212:8000': 2685} prefix cache hit rate: 90.4% overall, 10.244.158.212:8000 90.2%, 10.244.174.156:8000 90.5% loadgen cpu_millicores: max=279 median=191 samples=28 
+2026-12-17T03:08:36Z run gpu2r-t2500-n128-rep2-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:10:53Z done gpu2r-t2500-n128-rep2-round_robin: requests: 5925 ok: 5925  per replica: {'10.244.158.212:8000': 2963, '10.244.174.156:8000': 2962} prefix cache hit rate: 66.9% overall, 10.244.158.212:8000 67.8%, 10.244.174.156:8000 66.0% loadgen cpu_millicores: max=1005 median=246 samples=27 
+2026-12-17T03:11:54Z run gpu2r-t2500-n128-rep2-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:14:07Z done gpu2r-t2500-n128-rep2-cache_aware: requests: 5925 ok: 5925  per replica: {'10.244.158.212:8000': 3033, '10.244.174.156:8000': 2892} prefix cache hit rate: 88.6% overall, 10.244.158.212:8000 88.5%, 10.244.174.156:8000 88.6% loadgen cpu_millicores: max=316 median=199 samples=26 
+2026-12-17T03:15:07Z run gpu2r-t2500-n128-rep2-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=2 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:17:21Z done gpu2r-t2500-n128-rep2-hybrid: requests: 5925 ok: 5925  per replica: {'10.244.174.156:8000': 2963, '10.244.158.212:8000': 2962} prefix cache hit rate: 79.3% overall, 10.244.158.212:8000 78.9%, 10.244.174.156:8000 79.6% loadgen cpu_millicores: max=296 median=221 samples=26 
+2026-12-17T03:18:21Z run gpu2r-t2500-n64-rep3-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:20:34Z done gpu2r-t2500-n64-rep3-cache_aware: requests: 5643 ok: 5643  per replica: {'10.244.158.212:8000': 2892, '10.244.174.156:8000': 2751} prefix cache hit rate: 90.4% overall, 10.244.158.212:8000 90.4%, 10.244.174.156:8000 90.5% loadgen cpu_millicores: max=233 median=183 samples=26 
+2026-12-17T03:21:35Z run gpu2r-t2500-n64-rep3-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:23:47Z done gpu2r-t2500-n64-rep3-hybrid: requests: 5643 ok: 5643  per replica: {'10.244.158.212:8000': 2820, '10.244.174.156:8000': 2823} prefix cache hit rate: 87.3% overall, 10.244.158.212:8000 87.2%, 10.244.174.156:8000 87.4% loadgen cpu_millicores: max=260 median=203 samples=26 
+2026-12-17T03:24:48Z run gpu2r-t2500-n64-rep3-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=64 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:27:01Z done gpu2r-t2500-n64-rep3-round_robin: requests: 5643 ok: 5643  per replica: {'10.244.158.212:8000': 2822, '10.244.174.156:8000': 2821} prefix cache hit rate: 84.8% overall, 10.244.158.212:8000 84.6%, 10.244.174.156:8000 84.9% loadgen cpu_millicores: max=274 median=192 samples=26 
+2026-12-17T03:28:01Z run gpu2r-t2500-n128-rep3-hybrid: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:30:12Z done gpu2r-t2500-n128-rep3-hybrid: requests: 5712 ok: 5712  per replica: {'10.244.158.212:8000': 2880, '10.244.174.156:8000': 2832} prefix cache hit rate: 81.4% overall, 10.244.158.212:8000 81.4%, 10.244.174.156:8000 81.4% loadgen cpu_millicores: max=357 median=220 samples=26 
+2026-12-17T03:31:12Z run gpu2r-t2500-n128-rep3-round_robin: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:33:25Z done gpu2r-t2500-n128-rep3-round_robin: requests: 5712 ok: 5712  per replica: {'10.244.158.212:8000': 2856, '10.244.174.156:8000': 2856} prefix cache hit rate: 69.0% overall, 10.244.158.212:8000 68.5%, 10.244.174.156:8000 69.4% loadgen cpu_millicores: max=327 median=206 samples=26 
+2026-12-17T03:34:25Z run gpu2r-t2500-n128-rep3-cache_aware: MODEL=Qwen/Qwen2.5-7B-Instruct SEED=3 N_SYSTEM_PROMPTS=128 SESSION_RATE=16 DURATION=120 TURNS=3 THINK_TIME=2 MAX_TOKENS=8
+2026-12-17T03:36:36Z done gpu2r-t2500-n128-rep3-cache_aware: requests: 5712 ok: 5712  per replica: {'10.244.158.212:8000': 2793, '10.244.174.156:8000': 2919} prefix cache hit rate: 88.3% overall, 10.244.158.212:8000 88.6%, 10.244.174.156:8000 88.0% loadgen cpu_millicores: max=350 median=202 samples=26 
+2026-12-17T03:36:36Z sweep /runs/gpu2r-t2500.txt finished
