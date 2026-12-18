@@ -59,7 +59,7 @@ new=0
 for csv in "$tmp"/*.csv; do
   [[ -e $csv ]] || continue
   run=$(basename "$csv" .csv)
-  [[ -e results/$run.csv ]] && continue
+  [[ -e results/$run.csv || -e results/$run.csv.gz ]] && continue
   # The run's replicas (ip:port) must be in this session's vLLM pod; otherwise the
   # env record would describe the wrong machines.
   run_ips=$(python3 -c 'import json, sys; print("\n".join(r.rsplit(":", 1)[0] for r in json.load(open(sys.argv[1]))["replicas"]))' \
@@ -69,8 +69,9 @@ for csv in "$tmp"/*.csv; do
     continue
   fi
   cp "$tmp/$run".{csv,metrics.json,log} results/
+  gzip -n "results/$run.csv" # one row per request; results/analyze.py reads .csv.gz
   cp "$session_env" "results/$run.env.txt"
-  echo "saved results/$run.{csv,metrics.json,log,env.txt}"
+  echo "saved results/$run.{csv.gz,metrics.json,log,env.txt}"
   if [[ -e $tmp/$run.prom.gz ]]; then # /metrics readings, for monitoring/backfill.sh
     mkdir -p results/metrics
     cp "$tmp/$run.prom.gz" results/metrics/

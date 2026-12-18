@@ -1,6 +1,6 @@
 # Results notes
 
-One CSV per run, named `<experiment>-<policy>.csv`, with one row per request. See the README for the columns.
+One CSV per run, named `<experiment>-<policy>.csv`, with one row per request. See the README for the columns. GPU runs are gzipped (`.csv.gz`) because they have many more requests, and `results/analyze.py` reads either.
 
 ## Calibration (`calib-*`, `calib8-*`)
 

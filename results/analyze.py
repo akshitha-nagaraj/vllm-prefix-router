@@ -3,7 +3,7 @@
     python results/analyze.py final
     python results/analyze.py compare final gpu2r
 
-Reads results/<prefix>-n<N>-rep<R>-<policy>.csv (+ .metrics.json), writes
+Reads results/<prefix>-n<N>-rep<R>-<policy>.csv or .csv.gz (+ .metrics.json), writes
 results/<prefix>-summary.md and results/figures/<prefix>-*.png. The compare form
 draws cache-aware against round-robin for two experiments side by side, as
 results/figures/compare-<a>-<b>.png.
@@ -11,6 +11,7 @@ results/figures/compare-<a>-<b>.png.
 
 import csv
 import glob
+import gzip
 import json
 import os
 import re
@@ -39,13 +40,17 @@ def percentile(xs, p):
 def load(prefix):
     """{(n, policy): [per-run stats]} for every run of this experiment."""
     runs = defaultdict(list)
-    for path in glob.glob(os.path.join(HERE, f"{prefix}-n*-rep*-*.csv")):
-        m = re.search(rf"{prefix}-n(\d+)-rep(\d+)-(\w+)\.csv$", path)
+    for path in glob.glob(os.path.join(HERE, f"{prefix}-n*-rep*-*.csv*")):
+        # GPU runs are stored gzipped (one row per request makes them large).
+        m = re.search(rf"{prefix}-n(\d+)-rep(\d+)-(\w+)\.csv(\.gz)?$", path)
+        if not m:
+            continue
         n, rep, policy = int(m[1]), int(m[2]), m[3]
-        rows = [r for r in csv.DictReader(open(path)) if r["status"] == "200" and r["ttft"]]
+        with (gzip.open(path, "rt") if m[4] else open(path)) as f:
+            rows = [r for r in csv.DictReader(f) if r["status"] == "200" and r["ttft"]]
         ttft = [float(r["ttft"]) for r in rows]
         hit_rate = None
-        metrics_path = path[:-4] + ".metrics.json"
+        metrics_path = path[: path.rindex(".csv")] + ".metrics.json"
         if os.path.exists(metrics_path):
             hit_rate = json.load(open(metrics_path))["total"]["hit_rate"]
         runs[(n, policy)].append({
