@@ -1,0 +1,6 @@
+warmed up 2 replicas: ['10.244.169.22:8000', '10.244.76.236:8000']
+966 sessions started; waiting for them to finish
+requests: 2898 ok: 2898  per replica: {'10.244.169.22:8000': 1449, '10.244.76.236:8000': 1449}
+TTFT p50=0.14s p95=0.30s max=0.54s
+prefix cache hit rate: 68.8% overall, 10.244.169.22:8000 68.9%, 10.244.76.236:8000 68.6%
+loadgen cpu_millicores: max=304 median=106 samples=27
