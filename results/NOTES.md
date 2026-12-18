@@ -1,6 +1,6 @@
 # Results notes
 
-One CSV per run, named `<experiment>-<policy>.csv`, with one row per request. See the README for the columns.
+One CSV per run, named `<experiment>-<policy>.csv`, with one row per request. See the README for the columns. GPU runs are gzipped (`.csv.gz`) because they have many more requests, and `results/analyze.py` reads either.
 
 ## Calibration (`calib-*`, `calib8-*`)
 
@@ -124,5 +124,43 @@ Round-robin, 2 replicas of Qwen2.5-7B-Instruct, one pod with 2 NVIDIA A10s on on
 
 - **No knee yet.** Latency rises slowly up to 16 sessions/s, 10 to 20 times the CPU knee (between 0.8 and 1.6 sessions/s), with no jump like the one on CPU. Every request succeeded and the two replicas split the load evenly. Finding the knee needs higher rates (`gpu/runs/gpucalib2.txt`).
 - **The load generator may limit the higher rates.** It is one Python process on 1 CPU, and at 16 sessions/s it already sends about 48 requests per second. Its CPU use was not measured. If it saturates, latency would rise because of the client, not the replicas.
-- **Hit rate is higher than on CPU** (about 87% against about 75% for `calib8-*`). Not explained yet.
+- **Hit rate is higher than on CPU** (about 87% against about 75% for `calib8-*`). Most likely the cache block size, see `gpu2r-*` below.
 - **Usage over the session.** CPU peaked at 2.8 of the 8 cores requested (median 0.3). Memory stayed near 21.7GB of 40Gi, of which only 5.4GB could not be reclaimed. Both GPUs reached 100% utilization during runs.
+
+### Higher rates (`gpucalib-rate32/64/128-*`)
+
+Same workload and policy, on 2026-12-16. Each replica was its own pod with 1 A10, 3 CPUs and 16Gi, on two different unl nodes. The second replica was ready 20 minutes after the first. The routers ran image `c8550a3` (the same routing plus `/metrics`), and the sweep recorded router and vLLM metrics every 5 seconds (`results/metrics/`).
+
+| Sessions/s | Requests | Succeeded | TTFT p50 | TTFT p95 | Total p50 | Total p95 | Hit rate |
+|---|---|---|---|---|---|---|---|
+| 32 | 11,490 | 11,478 | 4.37s | 15.11s | 12.85s | 21.90s | 86.6% |
+| 64 | 22,974 | 22,153 | 8.49s | 18.27s | 15.94s | 27.84s | 85.8% |
+| 128 | 45,738 | 44,481 | 8.75s | 17.95s | 15.94s | 26.99s | 86.0% |
+
+- **The knee is between 16 and 32 sessions/s.** Median total latency goes from 0.42s at 16 to 12.85s at 32. The pair completes about 50 requests per second at 32, 64 and 128 alike, so that is its capacity with 4 system prompts. At 16 sessions/s it already handled about 44 per second.
+- **The replicas are the bottleneck.** Each vLLM replica had up to about 190 requests waiting at 32 sessions/s and about 300 at 64 and 128, with about 220 running. Runs meant to last 120 seconds took 229, 442 and 885 seconds to drain.
+- **The load generator was also at its limit.** It used about 1 CPU (median 1,005 millicores at every rate, of 2 requested), which is all one Python process can use. With the replicas queueing hundreds of requests this does not change where the knee is, but rates above 16 sessions/s say little beyond that.
+- **Failures above the knee.** 12 at 32, 821 at 64 and 1,257 at 128, mostly client timeouts (status 0) plus a few 502s from the router.
+- **Usage per replica pod.** CPU peaked at 1.4 of 3 cores (median about 0.2, including the wait for the other replica). Memory sat near the 16Gi limit, but only about 2.8GB could not be reclaimed. GPU utilization reached 100% during runs.
+
+## GPU G1, two replicas (`gpu2r-*`)
+
+The GPU counterpart to `final-*`. Same workload, the same 4 prompt counts and 3 policies with 3 repeats, 36 runs, at `SESSION_RATE=16` (just below the 16 to 32 knee in `gpucalib-*`, as 0.8 was on CPU). Each replica was its own pod with 1 A10 and its KV cache capped at the CPU run's 43,680 tokens. Routers on image `c8550a3`, `CHUNKS_PER_BACKEND=1300` as on CPU. Run on 2026-12-16, from 05:56 to 07:52 UTC. The second replica was ready 10 minutes after the first. Policy order rotated between blocks, with a 60s pause after each run. `results/analyze.py gpu2r` produces `gpu2r-summary.md` and the charts in `figures/`.
+
+- **Health.** 2 of 207,144 requests failed. No pod restarted. The load generator used a median of 0.17 to 0.22 CPU per run, far from its limit. GPU utilization was at 100% for most of each run, and vLLM CPU peaked under 0.5 cores.
+- **Hit rate gap matches CPU.** Cache-aware over round-robin is +3.5 points at N=4, +3.7 at 16, +5.5 at 64 and +16.6 at 128. On CPU it was +1.3, +4.3, +12.6 and +16.3.
+- **The latency gain is only large at N=128.** There round-robin has a TTFT p50 of 0.45s against 0.14s for cache-aware, and p95 1.85s against 0.33s. From N=4 to N=64 every policy is between 0.11s and 0.13s at p50. On CPU cache-aware was faster at N=64 as well (4.20s against 7.20s). A likely reason is that prefill on a GPU is cheap enough that the extra misses at N=64 do not add a queue, while at N=128 round-robin's hit rate drops to 67% and the replicas start to back up.
+- **Round-robin at N=128 varies a lot between repeats** (p95 from 0.75s to 3.79s). Cache-aware's runs at N=128 sit within 0.02s of each other.
+- **Hybrid is again behind cache-aware** at N=64 and N=128, in hit rate and latency, as on CPU. At N=128 it is 77.6% and 0.21s p50, against 83.4% and 0.14s.
+- **Hit rates are higher than on CPU in every configuration**, as in calibration (for example 87.8% against 78.0% for round-robin at N=4). Most likely the cache block size. Neither setup sets `--block-size`, and in vLLM v0.31.0 the CPU backend defaults to 128 tokens (`vllm/platforms/cpu.py`) while the GPU uses the general default of 16 (`vllm/config/cache.py`). vLLM only reuses whole blocks, so each prompt loses on average about half a block. With about 477 tokens per prompt (prompt tokens over requests, the same on both) that is about 13.4 points at 128 and 1.7 at 16, a predicted gap of about 11.7 points against 9.8 measured at N=4. The block size was not confirmed from the GPU pods' logs, which were not saved.
+- **The hit-rate gain at N=64 is smaller than on CPU** (+5.5 against +12.6), while at N=128 it is about the same. Possibly the same cause. With 16-token blocks less of the 43,680-token cache goes to partly filled blocks, so round-robin's duplication starts to hurt at a larger prompt count. Not tested. `results/analyze.py compare final gpu2r` draws both gains side by side.
+
+## GPU G4, router table sized to the cache (`gpu2r-t2500-*`)
+
+Same as `gpu2r-*` except the routers ran with `CHUNKS_PER_BACKEND=2500` instead of 1300 (recorded in each run's `env.txt`), so the router remembers about as many tokens as each vLLM cache holds. N=64 and 128 only, 3 policies, 3 repeats, 18 runs, on 2026-12-17 from 02:38 to 03:36 UTC. A separate experiment, compared with G1 but not merged with it. `results/analyze.py gpu2r-t2500` produces `gpu2r-t2500-summary.md`.
+
+- **Health.** All 104,130 requests succeeded. One replica waited alone for the full 60 minutes on 2026-12-16 (ready at 21:59, gave its GPU back at 23:00) before the pair that ran was ready 1.5 minutes apart.
+- **The larger table helps cache-aware at N=128.** Hit rate goes from 83.4% in G1 to 88.4%, TTFT p50 from 0.14s to 0.11s and p95 from 0.33s to 0.21s, with all three repeats within 0.3 points of each other. So in G1 the router's table was running out before the vLLM caches did at N=128.
+- **Little change at N=64** (cache-aware 90.1% in G1, 90.4% here), where the smaller table was already enough.
+- **Hybrid gains less** (77.6% to 80.6% at N=128) and still trails cache-aware.
+- **Round-robin, which ignores the table, matches G1 in hit rate** (66.8% in G1, 66.9% here at N=128; 84.6% and 84.7% at N=64). Its N=128 p95 again varies a lot between repeats (0.72s to 5.03s, against 0.75s to 3.79s in G1), so tail latency for round-robin at N=128 is noisy across sessions while hit rate is not.

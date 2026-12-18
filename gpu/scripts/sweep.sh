@@ -9,6 +9,8 @@
 #   /results/<name>-<policy>.csv           per request
 #   /results/<name>-<policy>.metrics.json  vLLM cache counters for the run
 #   /results/<name>-<policy>.log           load generator log
+#   /results/<name>-<policy>.prom.gz       router and vLLM /metrics every 5s (scrape_metrics.py),
+#                                          for loading into a local Prometheus afterwards
 # exactly as run-experiment.sh does on kind. A run whose CSV already exists is
 # skipped, so a restarted sweep resumes where it stopped.
 set -uo pipefail
@@ -17,15 +19,13 @@ RUNS=${RUNS:?path to a runs file}
 OUT=${OUT:-/results}
 VLLM_HOST=${VLLM_HOST:-vllm}
 REPLICAS=${REPLICAS:?number of vLLM replicas}
-# One vLLM pod serves all replicas, replica i on port 8000+i (see vllm-run.sh).
-VLLM_PORTS=8000; for ((i = 1; i < REPLICAS; i++)); do VLLM_PORTS+=",$((8000 + i))"; done
+# One vLLM pod per replica, each on port 8000 (see vllm-job.yaml).
+VLLM_PORTS=8000
 export VLLM_PORTS
 PAUSE=${PAUSE:-60}                  # seconds between runs, as on kind
-# Once the first replica is ready, give up if the rest aren't ready this many
-# seconds later (they start together, so this only catches a broken replica).
-# Before that, wait as long as it takes to get GPUs (hours, on a busy day): the
-# Job's own deadline bounds it, and waiting costs no GPU.
-READY_TIMEOUT=${READY_TIMEOUT:-1800}
+# Wait as long as it takes for every replica (hours, on a busy day). A replica
+# that is ready alone for too long gives its GPU back and the vLLM Job retries it
+# (see vllm-job.yaml), so waiting here costs no GPU. The Job deadline bounds it.
 mkdir -p "$OUT"
 
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$OUT/sweep.log"; }
@@ -63,18 +63,12 @@ EOF
 }
 
 log "sweep $RUNS: waiting for $REPLICAS ready replicas of $VLLM_HOST"
-first_ready=""
+last=0
 while :; do
   n=$(ready_replicas)
   (( n == REPLICAS )) && break
-  if (( n > 0 )) && [[ -z $first_ready ]]; then
-    first_ready=$SECONDS
-    log "$n of $REPLICAS replicas ready; waiting up to ${READY_TIMEOUT}s for the rest"
-  fi
-  if [[ -n $first_ready ]] && (( SECONDS - first_ready > READY_TIMEOUT )); then
-    log "only $n of $REPLICAS replicas ready ${READY_TIMEOUT}s after the first; giving up"
-    exit 2
-  fi
+  (( n != last )) && log "$n of $REPLICAS replicas ready"
+  last=$n
   sleep 15
 done
 log "all $REPLICAS replicas ready"
@@ -103,6 +97,10 @@ while read -r policy name vars; do
   log "run $name-$policy: $vars"
   sample_cpu > "$base.cpu" &
   sampler=$!
+  rm -f "$base.prom.gz"
+  python3 /scripts/scrape_metrics.py "$base.prom.gz" "$router" "$VLLM_HOST" "$VLLM_PORTS" \
+    "$name" "$policy" &
+  scraper=$!
   # shellcheck disable=SC2086  # vars is a list of VAR=value words
   if ! env SEED=0 $vars ROUTER_URL="$router" VLLM_HOST="$VLLM_HOST" \
       python3 /app/loadgen.py < /dev/null > "$base.out" 2> "$base.log"; then
@@ -110,6 +108,8 @@ while read -r policy name vars; do
     exit 5
   fi
   kill "$sampler"
+  kill "$scraper"
+  wait "$scraper" # it finishes its current reading, so the file ends cleanly
   # Appended to the run's log, which fetch-results.sh copies to results/.
   sort -n "$base.cpu" | awk '{v[NR] = $1} END {if (NR) printf "loadgen cpu_millicores: max=%d median=%d samples=%d\n", v[NR], v[int((NR + 1) / 2)], NR}' >> "$base.log"
   rm -f "$base.cpu"

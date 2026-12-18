@@ -6,7 +6,7 @@ Prefix-cache-aware request routing for multi-replica vLLM on Kubernetes.
 
 A router that sends each request to the vLLM replica most likely to have its prompt prefix cached, compared against round-robin and a load-aware hybrid. With 128 distinct system prompts, cache-aware routing served 60.2% of prompt tokens from cache against 43.9% for round-robin (+16.3 percentage points) and cut median time to first token from 9.14s to 6.12s (33% lower). With 64 prompts the gain was +12.6 percentage points of cache hit rate and a 42% lower median time to first token. [Details below.](#results)
 
-**Scope.** 2 vLLM replicas, CPU only, on an Apple Silicon Mac under kind (single-node Kubernetes in Docker), serving Qwen2.5-0.5B-Instruct with vLLM v0.31.0. Each configuration was run 3 times, and every result in this README can be recomputed from the files in [`results/`](results/).
+**Scope.** 2 vLLM replicas, CPU only, on an Apple Silicon Mac under kind (single-node Kubernetes in Docker), serving Qwen2.5-0.5B-Instruct with vLLM v0.31.0. Each configuration was run 3 times, and every result in this README can be recomputed from the files in [`results/`](results/). A re-run on 2 NVIDIA A10 GPUs with Qwen2.5-7B-Instruct is reported separately in [Results on GPU](#results-on-gpu).
 
 ## The problem
 
@@ -98,9 +98,52 @@ These are means of 3 runs. The per-run ranges are in [`results/final-summary.md`
 - **Hit rate is the most stable measurement.** Repeated runs agree within 1–5 percentage points, and an earlier single-repeat experiment (`exp3`) gave nearly the same values. Latency moved by up to 1.5–2x between sessions on the same host, so compare latencies within this table, not across experiments.
 - **The hybrid policy did not pay off here.** Its hit rate is close to cache-aware's, but its median latency was higher at 16 and 64 prompts in every run. The likely cause is that it sends a request away from its cached replica when there is a momentary load imbalance, and so pays for a full prefill. This has not been confirmed. The workload has no single dominant prompt, which is the hotspot case the hybrid policy is designed for, so this setup does not test where it should help.
 
-**Caveats.** These runs used a CPU only, a 0.5B model, 2 replicas, and 3 runs per configuration. On a CPU, prefill is slow, so a cache miss costs more than it would on a GPU and the latency gaps are likely wider. A GPU re-run is planned in [`gpu/PLAN.md`](gpu/PLAN.md), and its results will go in a separate section next to these. Two setup choices there are deliberate and could explain differences from these numbers. The router table size (`CHUNKS_PER_BACKEND`) is kept identical to the CPU run, and all GPU replicas, the router and the load generator are placed in one zone so network distance stays small and equal across replicas.
+**Caveats.** These runs used a CPU only, a 0.5B model, 2 replicas, and 3 runs per configuration. On a CPU, prefill is slow, so a cache miss costs more than it would on a GPU and the latency gaps are likely wider. The GPU re-run is in the next section. Two setup choices there are deliberate and could explain differences from these numbers. The router table size (`CHUNKS_PER_BACKEND`) is kept identical to the CPU run, and all GPU replicas, the router and the load generator are placed in one zone so network distance stays small and equal across replicas.
 
 **A lesson from the benchmarking.** My first experiment made the hybrid policy look much worse under heavy load. When I re-ran it with the policy order reversed, whichever policy ran last in a block was slowest, regardless of which policy it was. After that, I rotated the order and paused between runs. The full experiment log is in [`results/NOTES.md`](results/NOTES.md).
+
+## Results on GPU
+
+**On GPU the hit-rate gain held, but the latency gain only showed up at 128 prompts.** With 128 distinct system prompts, cache-aware routing served 83.4% of prompt tokens from cache against 66.8% for round-robin (+16.6 percentage points, against +16.3 on CPU), and its median time to first token was 69% lower (0.14s against 0.45s). From 4 to 64 prompts every policy had a median time to first token between 0.11s and 0.13s.
+
+The setup follows the CPU run as closely as it can on different hardware. 2 replicas of Qwen2.5-7B-Instruct, one NVIDIA A10 each, on the NRP Nautilus cluster, with the router and load generator in the same zone. Each replica's KV cache is capped at the CPU run's 43,680 tokens, so the cache comes under pressure at the same prompt counts. The workload is the same apart from the session rate. A calibration sweep found median latency jumping between 16 and 32 new sessions per second, so the runs use 16, just below that jump, as 0.8 was on CPU. Each configuration was run 3 times with the policy order rotated, as on CPU. Setup and decisions are in [`gpu/PLAN.md`](gpu/PLAN.md) and the run notes in [`results/NOTES.md`](results/NOTES.md).
+
+![Prefix cache hit rate on GPU](results/figures/gpu2r-hit-rate.png)
+
+![Median time to first token on GPU](results/figures/gpu2r-ttft-p50.png)
+
+| System prompts | Policy | Cache hit rate (% of prompt tokens) | TTFT p50 | TTFT p95 |
+|---|---|---|---|---|
+| 4 | Round-robin | 87.8% | 0.12s | 0.17s |
+| 4 | Cache-aware | 91.3% | 0.11s | 0.15s |
+| 4 | Hybrid | 90.6% | 0.12s | 0.17s |
+| 16 | Round-robin | 87.5% | 0.12s | 0.18s |
+| 16 | Cache-aware | 91.2% | 0.11s | 0.15s |
+| 16 | Hybrid | 90.3% | 0.11s | 0.16s |
+| 64 | Round-robin | 84.6% | 0.13s | 0.24s |
+| 64 | Cache-aware | **90.1%** | **0.11s** | **0.18s** |
+| 64 | Hybrid | 87.3% | 0.12s | 0.25s |
+| 128 | Round-robin | 66.8% | 0.45s | 1.85s |
+| 128 | Cache-aware | **83.4%** | **0.14s** | **0.33s** |
+| 128 | Hybrid | 77.6% | 0.21s | 0.52s |
+
+These are means of 3 runs. The per-run ranges are in [`results/gpu2r-summary.md`](results/gpu2r-summary.md). 2 of 207,144 requests failed.
+
+**What the GPU results show**
+
+- **The cache mechanism carries over, but cache pressure starts later.** Cache-aware's hit-rate lead grows with the number of prompts on GPU as it did on CPU, and at 128 prompts it is almost the same size (+16.6 against +16.3 percentage points). At 64 prompts it is much smaller (+5.5 against +12.6). A likely reason is the block size below. With 16-token blocks less of each replica's cache is lost to partly filled blocks, so the same 43,680 tokens hold more prompts and round-robin's duplication only starts to hurt at 128. This has not been tested directly.
+- **A cache miss is cheap on GPU until the replicas start to queue.** At 64 prompts round-robin misses 5.5 points more of the prompt tokens, but prefill on an A10 is fast enough that this barely shows in latency. At 128 prompts round-robin's hit rate falls to 67% and its median and tail latency rise sharply, while cache-aware stays close to its 4-prompt latency. On CPU, where a miss is expensive, the latency gap was already large at 64 prompts.
+- **Round-robin's tail latency at 128 prompts is noisy.** Its three runs had a p95 between 0.75s and 3.79s. Cache-aware's three runs were within 0.02s of each other.
+- **Hybrid again trails cache-aware** at 64 and 128 prompts, in both hit rate and latency.
+- **Hit rates are higher than on CPU in every configuration, most likely because of vLLM's cache block size.** vLLM only reuses whole blocks of cached tokens. Neither setup sets the block size, so the CPU backend used its default of 128 tokens and the GPU used 16 (vLLM v0.31.0 source). The uncached tail of each prompt averages about half a block, which is about 13.4 percentage points of a 477-token prompt with 128-token blocks and 1.7 with 16-token blocks. That predicts a gap of about 11.7 points, and the measured gap at 4 prompts, where the cache is not under pressure, is 9.8 (87.8% against 78.0% for round-robin). So compare policies within a table rather than hit rates across the two tables.
+
+The chart below puts the two runs side by side as cache-aware relative to round-robin, so the 50 times difference in absolute latency drops out. The dashed line marks no difference.
+
+![Cache-aware against round-robin, CPU and GPU](results/figures/compare-final-gpu2r.png)
+
+**A router table sized to the cache.** The router remembers a fixed number of prompt chunks per replica (`CHUNKS_PER_BACKEND=1300`, the same as on CPU), which holds fewer tokens than each vLLM cache. In a separate session with the table raised to 2,500, cache-aware at 128 prompts reached an 88.4% hit rate (against 83.4%) and a p95 time to first token of 0.21s (against 0.33s), with little change at 64 prompts. Round-robin, which does not use the table, gave the same hit rates as in the main run, a check that results are consistent across sessions. Details are in [`results/gpu2r-t2500-summary.md`](results/gpu2r-t2500-summary.md) and [`results/NOTES.md`](results/NOTES.md).
+
+**GPU caveats.** One model, 2 replicas and 3 runs per configuration, on a shared cluster where other users' work runs on the same nodes. The two replicas ran on different nodes in the same zone. A 4-replica run is planned.
 
 ## Setup
 
@@ -159,6 +202,12 @@ kubectl port-forward svc/grafana 3000   # then open http://localhost:3000
 ```
 
 The two pods need about 1GB of memory between them. The benchmark numbers in this README come from the load generator, not from the dashboard.
+
+GPU runs on the shared cluster don't run Prometheus there. Instead, during each run the sweep pod reads `/metrics` from the router and every vLLM replica every 5 seconds and saves the readings with the run's results (`gpu/scripts/scrape_metrics.py`). `gpu/fetch-results.sh` copies them to `results/metrics/`, and `monitoring/backfill.sh` loads them into the local Prometheus, so the same dashboard shows a GPU run after the fact. Set the dashboard's time range to the one the script prints.
+
+```bash
+./monitoring/backfill.sh results/metrics/*.prom.gz
+```
 
 ### Tests
 

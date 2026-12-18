@@ -1,13 +1,17 @@
 """Summarize an experiment's runs and draw the README charts.
 
     python results/analyze.py final
+    python results/analyze.py compare final gpu2r
 
-Reads results/<prefix>-n<N>-rep<R>-<policy>.csv (+ .metrics.json), writes
-results/<prefix>-summary.md and results/figures/<prefix>-*.png.
+Reads results/<prefix>-n<N>-rep<R>-<policy>.csv or .csv.gz (+ .metrics.json), writes
+results/<prefix>-summary.md and results/figures/<prefix>-*.png. The compare form
+draws cache-aware against round-robin for two experiments side by side, as
+results/figures/compare-<a>-<b>.png.
 """
 
 import csv
 import glob
+import gzip
 import json
 import os
 import re
@@ -36,13 +40,17 @@ def percentile(xs, p):
 def load(prefix):
     """{(n, policy): [per-run stats]} for every run of this experiment."""
     runs = defaultdict(list)
-    for path in glob.glob(os.path.join(HERE, f"{prefix}-n*-rep*-*.csv")):
-        m = re.search(rf"{prefix}-n(\d+)-rep(\d+)-(\w+)\.csv$", path)
+    for path in glob.glob(os.path.join(HERE, f"{prefix}-n*-rep*-*.csv*")):
+        # GPU runs are stored gzipped (one row per request makes them large).
+        m = re.search(rf"{prefix}-n(\d+)-rep(\d+)-(\w+)\.csv(\.gz)?$", path)
+        if not m:
+            continue
         n, rep, policy = int(m[1]), int(m[2]), m[3]
-        rows = [r for r in csv.DictReader(open(path)) if r["status"] == "200" and r["ttft"]]
+        with (gzip.open(path, "rt") if m[4] else open(path)) as f:
+            rows = [r for r in csv.DictReader(f) if r["status"] == "200" and r["ttft"]]
         ttft = [float(r["ttft"]) for r in rows]
         hit_rate = None
-        metrics_path = path[:-4] + ".metrics.json"
+        metrics_path = path[: path.rindex(".csv")] + ".metrics.json"
         if os.path.exists(metrics_path):
             hit_rate = json.load(open(metrics_path))["total"]["hit_rate"]
         runs[(n, policy)].append({
@@ -142,7 +150,77 @@ def chart(prefix, runs, ns, key, title, ylabel, filename):
     plt.close(fig)
 
 
+def style(ax, title, ylabel):
+    ax.set_title(title, loc="left", color=INK, fontsize=10, pad=10)
+    ax.set_xlabel("Distinct system prompts", color=INK_MUTED, fontsize=9)
+    ax.set_ylabel(ylabel, color=INK_MUTED, fontsize=9)
+    ax.grid(axis="y", color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    for side in ["top", "right", "left"]:
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(GRID)
+    ax.tick_params(colors=INK_MUTED, labelsize=8, length=0)
+
+
+def compare(prefixes, names):
+    """Cache-aware relative to round-robin, per experiment: the hit-rate gain in
+    percentage points, and cache-aware's median TTFT as a fraction of round-robin's.
+    Repeats are paired by repeat number (same seed, same arrivals); the line is the
+    mean of the per-repeat values, each of which is a faint dot."""
+    series_colors = [COLORS["round_robin"], COLORS["cache_aware"]]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), dpi=150)
+    fig.patch.set_facecolor(SURFACE)
+    panels = [
+        ("hit_rate", lambda ca, rr: ca - rr, "Hit-rate gain over round-robin", "Percentage points"),
+        ("p50", lambda ca, rr: ca / rr, "Median TTFT, cache-aware ÷ round-robin", "Ratio (below 1 is faster)"),
+    ]
+    data = [load(p) for p in prefixes]
+    ns = sorted(set.intersection(*[{n for n, _ in runs} for runs in data]))
+    x = list(range(len(ns)))
+    for ax, (key, f, title, ylabel) in zip(axes, panels):
+        ax.set_facecolor(SURFACE)
+        ends = []
+        for j, (runs, name) in enumerate(zip(data, names)):
+            means = []
+            for i, n in enumerate(ns):
+                ca = {r["rep"]: r[key] for r in runs[(n, "cache_aware")]}
+                rr = {r["rep"]: r[key] for r in runs[(n, "round_robin")]}
+                vals = [f(ca[k], rr[k]) for k in sorted(ca.keys() & rr.keys())]
+                dx = (j - 0.5) * 0.08
+                ax.scatter([i + dx] * len(vals), vals, s=18, color=series_colors[j], alpha=0.35,
+                           linewidths=0, zorder=2)
+                means.append(st.mean(vals))
+            ax.plot(x, means, color=series_colors[j], lw=2, marker="o", ms=8, mec=SURFACE,
+                    mew=2, zorder=3)
+            ends.append((means[-1], name, series_colors[j]))
+        if key == "p50":
+            ax.axhline(1, color=INK_MUTED, lw=1, ls=(0, (3, 3)), zorder=1)
+            ax.set_ylim(0, 1.2)
+        else:
+            ax.set_ylim(bottom=0)
+        style(ax, title, ylabel)
+        ax.set_xlim(-0.3, len(ns) - 1 + 0.8)
+        ax.set_xticks(x, [str(n) for n in ns])
+        lo, hi = ax.get_ylim()
+        gap = 0.08 * (hi - lo)
+        placed = []
+        for y0, name, color in sorted(ends):
+            y = max(y0, placed[-1] + gap) if placed else y0
+            placed.append(y)
+            px = len(ns) - 1
+            ax.plot([px + 0.12, px + 0.24], [y, y], color=color, lw=2, solid_capstyle="round",
+                    clip_on=False)
+            ax.text(px + 0.29, y, name, va="center", fontsize=9, color=INK)
+    fig.tight_layout()
+    os.makedirs(os.path.join(HERE, "figures"), exist_ok=True)
+    fig.savefig(os.path.join(HERE, "figures", f"compare-{'-'.join(prefixes)}.png"), facecolor=SURFACE)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "compare":
+        compare(sys.argv[2:4], ["CPU", "GPU"])
+        sys.exit()
     prefix = sys.argv[1]
     runs = load(prefix)
     ns = sorted({n for n, _ in runs})

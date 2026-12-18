@@ -30,14 +30,14 @@ done
 # The scripts and runs files go in as ConfigMaps, recreated so they match the checkout.
 kubectl create configmap vllm-scripts --from-file=gpu/scripts/vllm-run.sh \
   --from-file=gpu/scripts/idle_exit.py --dry-run=client -o yaml | kubectl apply -f -
-kubectl create configmap sweep-scripts --from-file=gpu/scripts/sweep.sh \
+kubectl create configmap sweep-scripts --from-file=gpu/scripts/sweep.sh --from-file=gpu/scripts/scrape_metrics.py \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl create configmap sweep-runs --from-file=gpu/runs/ --dry-run=client -o yaml | kubectl apply -f -
 
 # CHUNKS_PER_BACKEND overrides the routers' table size (experiment G4); default 1300.
 chunks=${CHUNKS_PER_BACKEND:-1300}
 kubectl apply -f vllm-service.yaml -f gpu/results-pvc.yaml
-ports=8000; for ((i = 1; i < replicas; i++)); do ports+=",$((8000 + i))"; done # 8000,8001,...
+ports=8000 # one vLLM pod per replica, each on port 8000
 sed -e "/name: CHUNKS_PER_BACKEND/{n;s/value: \"[0-9]*\"/value: \"$chunks\"/;}" \
   -e "/name: BACKEND_PORTS/{n;s/value: \"[0-9,]*\"/value: \"$ports\"/;}" \
   gpu/routers.yaml | kubectl apply -f -
@@ -45,10 +45,8 @@ sed -e "/name: CHUNKS_PER_BACKEND/{n;s/value: \"[0-9]*\"/value: \"$chunks\"/;}" 
 # start, so restart any left running with a different replica count.
 kubectl rollout restart deployment router-round-robin router-cache-aware router-hybrid
 kubectl rollout status deployment router-round-robin router-cache-aware router-hybrid --timeout=300s
-# Sizes per replica: 4 CPUs, 20Gi memory, 5Gi disk on top of 20Gi for the weights.
+# One pod per replica; the per-pod sizes are in vllm-job.yaml.
 sed -e "s/N_REPLICAS\"/$replicas\"/; s/: N_REPLICAS$/: $replicas/" \
-  -e "s/CPU_TOTAL/$((4 * replicas))/" -e "s/MEMORY_TOTAL/$((20 * replicas))Gi/" \
-  -e "s/DISK_TOTAL/$((20 + 5 * replicas))Gi/" \
   gpu/vllm-job.yaml | kubectl create -f -
 sed -e "s|RUNS_FILE|$(basename "$runs")|" -e "s|REPLICAS_COUNT|$replicas|" \
   gpu/sweep-job.yaml | kubectl create -f -
