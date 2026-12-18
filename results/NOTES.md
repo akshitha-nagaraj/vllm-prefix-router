@@ -164,3 +164,28 @@ Same as `gpu2r-*` except the routers ran with `CHUNKS_PER_BACKEND=2500` instead 
 - **Little change at N=64** (cache-aware 90.1% in G1, 90.4% here), where the smaller table was already enough.
 - **Hybrid gains less** (77.6% to 80.6% at N=128) and still trails cache-aware.
 - **Round-robin, which ignores the table, matches G1 in hit rate** (66.8% in G1, 66.9% here at N=128; 84.6% and 84.7% at N=64). Its N=128 p95 again varies a lot between repeats (0.72s to 5.03s, against 0.75s to 3.79s in G1), so tail latency for round-robin at N=128 is noisy across sessions while hit rate is not.
+
+## GPU capacity sweep (`gpucap-*`)
+
+Round-robin against cache-aware at N=128 on the same 2 replicas, at 8, 12, 16, 20 and 24 new sessions per second, 2 repeats (`SEED` = repeat), policy order alternating every block, otherwise as `gpu2r-*` (cache capped at 43,680 tokens, `CHUNKS_PER_BACKEND=1300`). Run on 2026-12-18 from 07:23 to 08:37 UTC, after about 5.5 hours waiting for A10s. No replica waited alone. `results/analyze.py capacity gpucap` draws `figures/gpucap-capacity.png`.
+
+| Sessions/s | Policy | Hit rate | TTFT p50 | TTFT p95 | Failed | Completed per second |
+|---|---|---|---|---|---|---|
+| 8 | Round-robin | 68.8% | 0.13–0.14s | 0.30–0.31s | 0 | 20.0–21.5 |
+| 8 | Cache-aware | 83.8–84.0% | 0.11s | 0.20s | 0 | 20.0–21.5 |
+| 12 | Round-robin | 69.0–69.5% | 0.20–0.21s | 0.43–0.44s | 0 | 32.2–32.6 |
+| 12 | Cache-aware | 84.2–84.5% | 0.12s | 0.25s | 0 | 32.4–32.7 |
+| 16 | Round-robin | 62.0–67.3% | 0.37–1.56s | 4.05–7.70s | 0 | 38.9–40.1 |
+| 16 | Cache-aware | 83.4–83.6% | 0.14–0.15s | 0.33–0.35s | 1 | 44.3–44.9 |
+| 20 | Round-robin | 57.8–58.9% | 5.42–7.41s | 23.95–25.12s | 388–605 | 28.3–33.2 |
+| 20 | Cache-aware | 82.0–82.5% | 0.21–0.22s | 0.51–0.52s | 0 | 54.9–55.4 |
+| 24 | Round-robin | 56.6–57.1% | 10.78–10.97s | 29.25–29.33s | 516–779 | 30.8–31.4 |
+| 24 | Cache-aware | 70.7–73.8% | 4.52–12.83s | 32.05–34.70s | 8–11 | 38.2–41.9 |
+
+Ranges are across the 2 repeats. "Completed per second" is successful requests divided by the time until the last one finished, so it falls once a run has to drain a queue after the 120 seconds of arrivals.
+
+- **Cache-aware holds up to a higher rate.** Round-robin's p95 time to first token jumps between 12 and 16 sessions/s (0.44s to 4 to 8s). Cache-aware's stays under 0.6s through 20 and jumps between 20 and 24. The highest tested rate with p95 under 1s and no failures is 12 for round-robin and 20 for cache-aware. The rates are 4 apart, so the knees are only located to within that.
+- **Peak completed requests per second is about 40% higher with cache-aware.** 55.1 per second at 20 sessions/s (mean of 2 repeats), against round-robin's best of 39.5 at 16.
+- **The queues are on the replicas.** At 16 sessions/s each round-robin replica had up to 87 requests waiting and at 20 up to 233 (vLLM's `num_requests_waiting`, from `results/metrics/`). Cache-aware had none waiting at either rate.
+- **The load generator reached its 1 CPU only in already overloaded runs** (round-robin at 16 repeat 2, round-robin at 20 and 24, cache-aware at 24). Its median CPU was 0.3 or less in every run where the replicas kept up, so it does not explain the knees. Numbers from those overloaded runs say little beyond that they were overloaded.
+- **Consistent with G1.** At 16 sessions/s round-robin's p50 was 0.37s and 1.56s here against 0.35s to 0.54s in `gpu2r-n128-*`, and cache-aware's was 0.14s to 0.15s against 0.13s to 0.15s. 16 sessions/s is already past round-robin's knee at N=128, which is why its tail latency varied so much in G1.

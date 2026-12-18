@@ -1,0 +1,10 @@
+warmed up 2 replicas: ['10.244.169.22:8000', '10.244.76.236:8000']
+request failed: ReadError('')
+2914 sessions started; waiting for them to finish
+request failed: ReadError('')
+request failed: ReadError('')
+request failed: ReadError('')
+requests: 8742 ok: 7963  per replica: {'10.244.169.22:8000': 3895, '10.244.76.236:8000': 4068, '': 779}
+TTFT p50=10.97s p95=29.26s max=65.00s
+prefix cache hit rate: 56.6% overall, 10.244.169.22:8000 56.5%, 10.244.76.236:8000 56.7%
+loadgen cpu_millicores: max=1068 median=1004 samples=52

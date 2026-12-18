@@ -2,11 +2,14 @@
 
     python results/analyze.py final
     python results/analyze.py compare final gpu2r
+    python results/analyze.py capacity gpucap
 
 Reads results/<prefix>-n<N>-rep<R>-<policy>.csv or .csv.gz (+ .metrics.json), writes
 results/<prefix>-summary.md and results/figures/<prefix>-*.png. The compare form
 draws cache-aware against round-robin for two experiments side by side, as
-results/figures/compare-<a>-<b>.png.
+results/figures/compare-<a>-<b>.png. The capacity form reads
+results/<prefix>-rate<R>-rep<K>-<policy>.csv.gz, one prompt count at several session
+rates, and draws results/figures/<prefix>-capacity.png.
 """
 
 import csv
@@ -217,7 +220,56 @@ def compare(prefixes, names):
     plt.close(fig)
 
 
+def capacity(prefix):
+    """Served requests per second and TTFT p95 against the offered session rate."""
+    runs = defaultdict(list)
+    for path in glob.glob(os.path.join(HERE, f"{prefix}-rate*-rep*-*.csv*")):
+        m = re.search(rf"{prefix}-rate(\d+)-rep(\d+)-(\w+)\.csv(\.gz)?$", path)
+        if not m:
+            continue
+        with (gzip.open(path, "rt") if m[4] else open(path)) as f:
+            rows = [r for r in csv.DictReader(f) if r["status"] == "200" and r["ttft"]]
+        end = max(float(r["sent_at"]) + float(r["total"]) for r in rows)
+        runs[(int(m[1]), m[3])].append({
+            "served": len(rows) / end,
+            "p95": percentile([float(r["ttft"]) for r in rows], 0.95),
+        })
+    rates = sorted({r for r, _ in runs})
+    policies = [p for p in POLICIES if any(k[1] == p for k in runs)]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), dpi=150)
+    fig.patch.set_facecolor(SURFACE)
+    panels = [("served", "Requests completed per second", "Requests/s"),
+              ("p95", "Tail time to first token (log scale)", "TTFT p95 (s)")]
+    for ax, (key, title, ylabel) in zip(axes, panels):
+        ax.set_facecolor(SURFACE)
+        for policy in policies:
+            dx = (policies.index(policy) - 0.5) * 0.25
+            means = []
+            for r in rates:
+                vals = [x[key] for x in runs[(r, policy)]]
+                ax.scatter([r + dx] * len(vals), vals, s=18, color=COLORS[policy], alpha=0.35,
+                           linewidths=0, zorder=2)
+                means.append(st.mean(vals))
+            ax.plot(rates, means, color=COLORS[policy], lw=2, marker="o", ms=8, mec=SURFACE,
+                    mew=2, zorder=3, label=LABELS[policy])
+        style(ax, title, ylabel)
+        ax.set_xlabel("New sessions per second (offered)", color=INK_MUTED, fontsize=9)
+        ax.set_xticks(rates, [str(r) for r in rates])
+        if key == "p95":
+            ax.set_yscale("log")
+        else:
+            ax.set_ylim(bottom=0)
+        ax.legend(frameon=False, fontsize=9, labelcolor=INK)
+    fig.tight_layout()
+    os.makedirs(os.path.join(HERE, "figures"), exist_ok=True)
+    fig.savefig(os.path.join(HERE, "figures", f"{prefix}-capacity.png"), facecolor=SURFACE)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "capacity":
+        capacity(sys.argv[2])
+        sys.exit()
     if sys.argv[1] == "compare":
         compare(sys.argv[2:4], ["CPU", "GPU"])
         sys.exit()

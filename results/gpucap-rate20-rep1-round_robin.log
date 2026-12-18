@@ -1,0 +1,26 @@
+warmed up 2 replicas: ['10.244.169.22:8000', '10.244.76.236:8000']
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ReadError('')
+request failed: ReadError('')
+2425 sessions started; waiting for them to finish
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+request failed: ConnectError('All connection attempts failed')
+requests: 7275 ok: 6670  per replica: {'10.244.169.22:8000': 3243, '10.244.76.236:8000': 3427, '': 605}
+TTFT p50=5.42s p95=23.97s max=52.25s
+prefix cache hit rate: 58.9% overall, 10.244.169.22:8000 57.5%, 10.244.76.236:8000 60.2%
+loadgen cpu_millicores: max=1056 median=389 samples=47
