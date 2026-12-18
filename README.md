@@ -215,7 +215,7 @@ GPU runs on the shared cluster don't run Prometheus there. Instead, during each 
 
 ### Tests
 
-The routing logic has unit tests that run without a cluster or a model. CI runs them and `ruff` on every push and pull request.
+The routing logic and the load generator have unit tests that run without a cluster or a model. The load generator's tests use a fake vLLM cluster and check the parts every result depends on. Hit rate is computed from the run's own token counts, time to first token waits for the first generated text, each turn resends the whole conversation, warmup traffic is left out, each run gets fresh system prompts, and sessions arrive on schedule however slow the replicas are. CI runs the tests and `ruff` on every push and pull request.
 
 ```bash
 pip install -r requirements-dev.txt
