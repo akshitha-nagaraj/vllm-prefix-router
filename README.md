@@ -141,7 +141,7 @@ The chart below puts the two runs side by side as cache-aware relative to round-
 
 ![Cache-aware against round-robin, CPU and GPU](results/figures/compare-final-gpu2r.png)
 
-**A router table sized to the cache.** The router remembers a fixed number of prompt chunks per replica (`CHUNKS_PER_BACKEND=1300`, the same as on CPU), which holds fewer tokens than each vLLM cache. In a separate session with the table raised to 2,500, cache-aware at 128 prompts reached an 88.4% hit rate (against 83.4%) and a p95 time to first token of 0.21s (against 0.33s), with little change at 64 prompts. Round-robin, which does not use the table, gave the same hit rates as in the main run, a check that results are consistent across sessions. Details are in [`results/gpu2r-t2500-summary.md`](results/gpu2r-t2500-summary.md) and [`results/NOTES.md`](results/NOTES.md).
+**A router table sized to the cache.** The router's table holds a fixed number of prompt chunks per replica, shared between the replicas (`CHUNKS_PER_BACKEND=1300`, the same as on CPU), which holds fewer tokens than each vLLM cache. In a separate session with the table raised to 2,500, cache-aware at 128 prompts reached an 88.4% hit rate (against 83.4%) and a p95 time to first token of 0.21s (against 0.33s), with little change at 64 prompts. Round-robin, which does not use the table, gave the same hit rates as in the main run, a check that results are consistent across sessions. Details are in [`results/gpu2r-t2500-summary.md`](results/gpu2r-t2500-summary.md) and [`results/NOTES.md`](results/NOTES.md).
 
 **Capacity.** The latency gain above comes from one load level, so a separate sweep at 128 prompts raised the rate from 8 to 24 new sessions per second, 2 runs per point. Round-robin's p95 time to first token jumps between 12 and 16 sessions per second (from 0.44s to 4 to 8s). Cache-aware's stays under 0.6s with no failed requests up to 20 and jumps between 20 and 24. At its best cache-aware completed 55 requests per second against round-robin's 40, about 40% more from the same 2 GPUs. The recorded vLLM metrics put the queues on the replicas. At 20 sessions per second each round-robin replica had up to 233 requests waiting and each cache-aware replica none. The rates are 4 apart, so each jump is only located to within that range. Full numbers are in [`results/NOTES.md`](results/NOTES.md).
 
@@ -176,7 +176,7 @@ kubectl apply -f router-deployment.yaml
 kubectl port-forward svc/router 8080:8080   # then send OpenAI-style requests to localhost:8080
 ```
 
-The routing policy is set with the `POLICY` environment variable in `router-deployment.yaml` (`round_robin`, `cache_aware`, or `hybrid`). The cache-aware policy matches prompts in chained-hash chunks of `CHUNK_CHARS` characters (default 128) and remembers about one replica's KV cache worth of chunks per replica (`CHUNKS_PER_BACKEND`). The hybrid policy leaves the cached replica only when its in-flight count exceeds the least-busy replica's by at least `MIN_GAP` requests (default 4) and by at least a factor of `MIN_RATIO` (default 1.5).
+The routing policy is set with the `POLICY` environment variable in `router-deployment.yaml` (`round_robin`, `cache_aware`, or `hybrid`). The cache-aware policy matches prompts in chained-hash chunks of `CHUNK_CHARS` characters (default 128) and keeps a table of `CHUNKS_PER_BACKEND` chunks per replica, shared between the replicas, which is about one replica's KV cache each when traffic is spread evenly. The hybrid policy leaves the cached replica only when its in-flight count exceeds the least-busy replica's by at least `MIN_GAP` requests (default 4) and by at least a factor of `MIN_RATIO` (default 1.5).
 
 The router adds an `x-routed-to` response header naming the replica that served each request, and `GET /stats` shows the current replicas, in-flight counts, and routing table size.
 
@@ -215,7 +215,7 @@ GPU runs on the shared cluster don't run Prometheus there. Instead, during each 
 
 ### Tests
 
-The routing logic and the load generator have unit tests that run without a cluster or a model. The load generator's tests use a fake vLLM cluster and check the parts every result depends on. Hit rate is computed from the run's own token counts, time to first token waits for the first generated text, each turn resends the whole conversation, warmup traffic is left out, each run gets fresh system prompts, and sessions arrive on schedule however slow the replicas are. CI runs the tests and `ruff` on every push and pull request.
+The routing logic and the load generator have unit tests that run without a cluster or a model. The load generator's tests use a fake vLLM cluster and check the parts every result depends on. Hit rate is computed from the run's own token counts, time to first token waits for the first generated text, each turn resends the whole conversation, warmup traffic is left out, each run gets fresh system prompts, and sessions arrive on schedule however slow the replicas are. Other tests cover failures, such as a temporary DNS error, a reply that breaks off partway, and a replica that restarts or disappears during a run. CI runs the tests and `ruff` on every push and pull request.
 
 ```bash
 pip install -r requirements-dev.txt
