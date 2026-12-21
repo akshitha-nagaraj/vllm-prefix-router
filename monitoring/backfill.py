@@ -8,26 +8,35 @@ run, policy), so the dashboard's queries work on it as on live data. Every serie
 as type unknown: PromQL does not need the type, and it keeps the output valid for counters,
 gauges and histogram series alike. The time range covered is printed to stderr.
 """
-import gzip
 import re
 import sys
+import zlib
 from collections import defaultdict
 
 SAMPLE = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})?\s+(\S+)(?:\s+\S+)?$")
 
 
+def complete_members(data):
+    """Text of each complete gzip member in data. The recorder writes one member per
+    reading, so stopping at the first incomplete member drops exactly the reading
+    that was being written when the pod stopped, and nothing before it."""
+    while data:
+        member = zlib.decompressobj(wbits=31)  # 31: gzip format
+        try:
+            text = member.decompress(data)
+        except zlib.error:
+            return
+        if not member.eof:
+            return  # cut short mid-write
+        yield text.decode()
+        data = member.unused_data
+
+
 def readings(path):
     """Yield (time, extra labels, metrics text) for each reading in one recorded file."""
-    lines, cut_short = [], False
-    with gzip.open(path, "rt") as f:
-        try:
-            for line in f:
-                lines.append(line)
-        except (EOFError, gzip.BadGzipFile):
-            cut_short = True  # the pod stopped mid-write
-    blocks = "".join(lines).split("### ")[1:]
-    if cut_short and blocks:
-        blocks.pop()  # the last reading may be incomplete
+    with open(path, "rb") as f:
+        data = f.read()
+    blocks = "".join(complete_members(data)).split("### ")[1:]
     for block in blocks:
         header, _, body = block.partition("\n")
         ts, _, labels = header.partition(" ")

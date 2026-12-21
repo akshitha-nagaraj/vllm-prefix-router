@@ -189,3 +189,12 @@ Ranges are across the 2 repeats. "Completed per second" is successful requests d
 - **The queues are on the replicas.** At 16 sessions/s each round-robin replica had up to 87 requests waiting and at 20 up to 233 (vLLM's `num_requests_waiting`, from `results/metrics/`). Cache-aware had none waiting at either rate.
 - **The load generator reached its 1 CPU only in already overloaded runs** (round-robin at 16 repeat 2, round-robin at 20 and 24, cache-aware at 24). Its median CPU was 0.3 or less in every run where the replicas kept up, so it does not explain the knees. Numbers from those overloaded runs say little beyond that they were overloaded.
 - **Consistent with G1.** At 16 sessions/s round-robin's p50 was 0.37s and 1.56s here against 0.35s to 0.54s in `gpu2r-n128-*`, and cache-aware's was 0.14s to 0.15s against 0.13s to 0.15s. 16 sessions/s is already past round-robin's knee at N=128, which is why its tail latency varied so much in G1.
+
+## Fixes made after the runs
+
+Every result above was produced before a later review of the code, which found and fixed several failure-handling bugs. Each fix has a test. Two of the fixes change routing slightly.
+
+- **Table eviction order.** A full table used to drop a prompt's first chunk first, which left the rest of that prompt unreachable. It now drops the last chunks first. A replay of the G1 workload in a simulation changed the share of requests matching their whole system prompt by 0.1 points at 128 prompts and not at all at 64.
+- **Hybrid tie-break.** The hybrid policy's rotation between equally busy replicas advanced on every request, so with some arrival patterns new prompts all went to the same replica. It now rotates as cache-aware does. This only affects new prompts while the replicas are equally busy.
+
+The other bugs would have shown up as missing or wrong results. A reply that broke off partway was recorded as a success, a run could crash before writing its CSV, and a replica restarting with the same IP gave a wrong hit rate. None of them affected the committed results. Every logged request failure matches a status 0 row, and no hit rate is outside 0 to 1.

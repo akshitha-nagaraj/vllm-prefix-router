@@ -78,23 +78,36 @@ COUNTERS = ["prefix_cache_queries_total", "prefix_cache_hits_total", "prompt_tok
 
 
 async def read_counters(client: httpx.AsyncClient, ips: list[str]) -> dict[str, dict[str, float]]:
-    """Each replica's cumulative counters, summed over label sets."""
+    """Each replica's cumulative counters, summed over label sets. A replica that
+    can't be reached is left out, and so drops out of the run's deltas."""
     async def one(ip):
-        text = (await client.get(f"http://{ip}/metrics")).text
+        try:
+            text = (await client.get(f"http://{ip}/metrics")).text
+        except httpx.HTTPError as e:
+            log(f"could not read counters from {ip}: {e!r}")
+            return None
         return {
             name: sum(float(v) for v in re.findall(rf"^vllm:{name}(?:{{[^}}]*}})? (\S+)$", text, re.M))
             for name in COUNTERS
         }
-    return dict(zip(ips, await asyncio.gather(*(one(ip) for ip in ips))))
+    counters = await asyncio.gather(*(one(ip) for ip in ips))
+    return {ip: c for ip, c in zip(ips, counters) if c is not None}
 
 
 def counter_deltas(before: dict, after: dict) -> dict:
     """Per-replica and total cache activity during the run. Query and hit counts
     are in tokens: hits / queries is the fraction of prompt tokens served from cache."""
-    per_replica = {
-        ip: {name: after[ip][name] - before[ip][name] for name in COUNTERS}
-        for ip in before if ip in after
-    }
+    per_replica = {}
+    for ip in before:
+        if ip not in after:
+            log(f"no counters from {ip} after the run; left out of the hit rate")
+            continue
+        delta = {name: after[ip][name] - before[ip][name] for name in COUNTERS}
+        if any(v < 0 for v in delta.values()):
+            # Counters only go down when the server restarted and started again from 0.
+            log(f"counters on {ip} went down (replica restarted?); left out of the hit rate")
+            continue
+        per_replica[ip] = delta
     totals = {name: sum(r[name] for r in per_replica.values()) for name in COUNTERS}
     for stats in [*per_replica.values(), totals]:
         q = stats["prefix_cache_queries_total"]
@@ -104,7 +117,8 @@ def counter_deltas(before: dict, after: dict) -> dict:
 
 async def send(client: httpx.AsyncClient, messages: list[dict]) -> dict:
     """One streamed chat request. Time to first token is measured at the first
-    chunk that carries generated text."""
+    chunk that carries generated text. A request that fails at any point, even
+    after the response started, gets status 0."""
     start = time.perf_counter()
     ttft, reply, routed_to, status = None, [], "", 0
     try:
@@ -113,7 +127,7 @@ async def send(client: httpx.AsyncClient, messages: list[dict]) -> dict:
             json={"model": MODEL, "messages": messages, "max_tokens": MAX_TOKENS, "stream": True},
         ) as response:
             status, routed_to = response.status_code, response.headers.get("x-routed-to", "")
-            async for line in response.aiter_lines():
+            async for line in sse_lines(response):
                 if not line.startswith("data: ") or line == "data: [DONE]":
                     continue
                 choices = json.loads(line[6:]).get("choices") or [{}]
@@ -122,8 +136,9 @@ async def send(client: httpx.AsyncClient, messages: list[dict]) -> dict:
                     if ttft is None:
                         ttft = time.perf_counter() - start
                     reply.append(content)
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, ValueError) as e:
         log(f"request failed: {e!r}")
+        status = 0
     return {
         "status": status,
         "routed_to": routed_to,
@@ -132,6 +147,19 @@ async def send(client: httpx.AsyncClient, messages: list[dict]) -> dict:
         "reply": "".join(reply),
         "output_chunks": len(reply),
     }
+
+
+async def sse_lines(response: httpx.Response):
+    """Lines of an event stream. Split only on newlines: aiter_lines also splits on
+    characters such as U+2028, which can appear raw inside the JSON of a token."""
+    buffer = ""
+    async for chunk in response.aiter_text():
+        buffer += chunk
+        *lines, buffer = buffer.split("\n")
+        for line in lines:
+            yield line.rstrip("\r")
+    if buffer:
+        yield buffer.rstrip("\r")
 
 
 async def session(client, rng, session_id, system_prompts, t0, rows):
@@ -181,13 +209,13 @@ async def main():
             next_arrival += rng.expovariate(SESSION_RATE)
         log(f"{session_id} sessions started; waiting for them to finish")
         await asyncio.gather(*tasks)
-        # A replica that restarted mid-run has reset counters; it is skipped below
-        # if its IP changed, so check the log for "backends changed" if totals look low.
+        # A replica that restarted mid-run is left out of the hit rate (see counter_deltas).
         cache = counter_deltas(before, await read_counters(client, ips))
 
     summarize(rows)
-    log(f"prefix cache hit rate: {cache['total']['hit_rate']:.1%} overall, " + ", ".join(
-        f"{ip} {r['hit_rate']:.1%}" for ip, r in cache["replicas"].items() if r["hit_rate"] is not None))
+    pct = lambda rate: "n/a" if rate is None else f"{rate:.1%}"  # noqa: E731
+    log(f"prefix cache hit rate: {pct(cache['total']['hit_rate'])} overall, " + ", ".join(
+        f"{ip} {pct(r['hit_rate'])}" for ip, r in cache["replicas"].items()))
     print("---METRICS---")
     print(json.dumps(cache))
     print("---CSV---")

@@ -10,7 +10,10 @@ set -euo pipefail
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-python3 "$(dirname "$0")/backfill.py" "$@" > "$tmp/runs.om" 2> "$tmp/range.txt"
+python3 "$(dirname "$0")/backfill.py" "$@" > "$tmp/runs.om" 2> "$tmp/range.txt" || {
+    cat "$tmp/range.txt" >&2  # backfill.py's error message
+    exit 1
+}
 
 pod=$(kubectl get pod -l app=prometheus -o jsonpath='{.items[0].metadata.name}')
 kubectl cp "$tmp/runs.om" "$pod:/prometheus/backfill.om"

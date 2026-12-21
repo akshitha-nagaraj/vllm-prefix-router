@@ -278,3 +278,133 @@ def test_metrics_endpoint_serves_prometheus_text():
     body = asyncio.run(router.metrics()).body.decode()
     assert f'router_requests_total{{backend="{A}",decision="prefix_match"}}' in body
     assert "router_time_to_first_byte_seconds" in body
+
+
+# --- robustness ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("body", [b"[1, 2]", b'"hi"', b'{"messages": null}', b'{"messages": ["hi"]}'])
+def test_prompt_text_of_an_unexpected_body_is_empty(body):
+    # Forwarded unchanged, so vLLM answers with its own 400 instead of the router a 500.
+    assert router.prompt_text(body) == ""
+
+
+def test_full_table_drops_the_end_of_a_prompt_first(monkeypatch):
+    """What stays in the table must still be reachable by the walk from chunk 0."""
+    monkeypatch.setattr(router, "CHUNKS_PER_BACKEND", 5)
+    policy = router.CacheAware()
+    long_prompt = completion(text("p", 10))
+    assert policy.choose([A, B], long_prompt, {A: 0, B: 1}) == A  # fills the 10 entries
+    policy.choose([A, B], completion(text("q", 1)), {A: 1, B: 0})  # one more evicts one
+    assert policy.choose([A, B], long_prompt, {A: 5, B: 0}) == A
+    assert (policy.last_decision, policy.last_match_chunks) == ("prefix_match", 9)
+
+
+def test_hybrid_ties_rotate_when_new_prompts_and_follow_ups_alternate():
+    policy, follow_up = router.Hybrid(), completion(text("f", 2))
+    policy.choose([A, B], follow_up, {})
+    placed = []
+    for seed in "abcdef":
+        placed.append(policy.choose([A, B], completion(text(seed, 2)), {}))
+        policy.choose([A, B], follow_up, {})  # a prefix match in between
+    assert placed == [B, A, B, A, B, A]
+
+
+class FakeDNS:
+    """getaddrinfo that answers from a script: a list of IPs, or an exception.
+    The last entry repeats."""
+
+    def __init__(self, *script):
+        self.script, self.calls = list(script), 0
+
+    async def __call__(self, host, port, **kwargs):
+        step = self.script[min(self.calls, len(self.script) - 1)]
+        self.calls += 1
+        if isinstance(step, BaseException):
+            raise step
+        return [(None, None, None, "", (ip, port)) for ip in step]
+
+
+def refresh_with(monkeypatch, dns: FakeDNS, steps: int, during=None):
+    """Run the discovery loop for about `steps` lookups against `dns`."""
+    import asyncio
+
+    monkeypatch.setattr(router, "REFRESH_SECONDS", 0.01)
+    monkeypatch.setattr(router, "BACKEND_PORTS", [8000])
+    monkeypatch.setattr(router, "backends", [])
+
+    async def go():
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", dns)
+        task = asyncio.create_task(router.refresh_backends())
+        while dns.calls < steps and not task.done():
+            await asyncio.sleep(0.005)
+            if during:
+                during(dns.calls)
+        alive = not task.done()
+        task.cancel()
+        return alive
+
+    return asyncio.run(go())
+
+
+def test_a_temporary_dns_error_keeps_the_backends_and_the_table(monkeypatch):
+    import socket
+
+    monkeypatch.setattr(router, "policy", router.CacheAware())
+    blip = socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+    dns = FakeDNS([A, B], blip, blip, [A, B])
+    prompt = completion(text("p", 3))
+    seen = set()
+
+    def during(calls):
+        if calls == 1 and not router.policy.table:
+            router.policy.choose(router.backends, prompt, {})
+        if calls in (2, 3):
+            seen.add(tuple(router.backends))
+
+    assert refresh_with(monkeypatch, dns, steps=5, during=during)
+    assert seen == {(f"{A}:8000", f"{B}:8000")}
+    assert router.policy.table
+
+
+def test_a_name_with_no_addresses_means_no_backends(monkeypatch):
+    import socket
+
+    monkeypatch.setattr(router, "policy", router.CacheAware())
+    dns = FakeDNS([A], socket.gaierror(socket.EAI_NONAME, "Name or service not known"))
+    assert refresh_with(monkeypatch, dns, steps=3)
+    assert router.backends == []
+
+
+def test_discovery_keeps_running_after_a_system_error(monkeypatch):
+    monkeypatch.setattr(router, "policy", router.CacheAware())
+    dns = FakeDNS([A], OSError(24, "Too many open files"), [A, C])
+    assert refresh_with(monkeypatch, dns, steps=4)
+    assert router.backends == [f"{A}:8000", f"{C}:8000"]
+
+
+def gauge(backend: str):
+    from prometheus_client import REGISTRY
+
+    return REGISTRY.get_sample_value("router_in_flight_requests", {"backend": backend})
+
+
+def test_in_flight_gauge_stays_true_when_a_replica_leaves_mid_request(monkeypatch):
+    """A request is in flight on D when D drops out of DNS, then finishes."""
+    d = "10.0.0.4"
+    monkeypatch.setattr(router, "policy", router.CacheAware())
+    monkeypatch.setattr(router, "in_flight", {})
+    dns = FakeDNS([d], [], [d])
+    started = []
+
+    def during(calls):
+        if calls == 1 and not started:
+            router.track(f"{d}:8000", +1)
+            started.append(True)
+        if calls == 2 and len(started) == 1:
+            router.track(f"{d}:8000", -1)  # finishes after D was removed
+            started.append(True)
+
+    assert refresh_with(monkeypatch, dns, steps=4, during=during)
+    assert router.in_flight[f"{d}:8000"] == 0
+    assert gauge(f"{d}:8000") in (None, 0.0)
