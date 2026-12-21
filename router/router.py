@@ -29,8 +29,10 @@ POLICY = os.environ.get("POLICY", "round_robin")
 # Prompts are matched in chunks of this many characters. vLLM caches in blocks of
 # 16 tokens (~64 chars), so matching much finer than that gains nothing.
 CHUNK_CHARS = int(os.environ.get("CHUNK_CHARS", "128"))
-# How many chunks to remember per replica. 1300 x 128 chars ~ 43k tokens, about
-# one replica's KV cache, so the table forgets at roughly the rate vLLM evicts.
+# Table size, per replica: the table holds this many chunks times the number of
+# replicas, shared between them. 1300 x 128 chars ~ 43k tokens, about one replica's
+# KV cache, so with traffic spread evenly the table forgets at roughly the rate vLLM
+# evicts. A replica that gets more than its share of traffic can own more entries.
 CHUNKS_PER_BACKEND = int(os.environ.get("CHUNKS_PER_BACKEND", "1300"))
 # Hybrid policy: leave the cached replica only if it has at least MIN_GAP more
 # in-flight requests than the least-busy one AND at least MIN_RATIO times as many.
@@ -66,9 +68,14 @@ def prompt_text(body: bytes) -> str:
         request = json.loads(body)
     except ValueError:
         return ""
+    if not isinstance(request, dict):
+        return ""  # not a request we can read; forward it and let vLLM reject it
     if isinstance(request.get("prompt"), str):
         return request["prompt"]
-    return "".join(f"{m.get('role')}:{m.get('content')}\n" for m in request.get("messages", []))
+    messages = request.get("messages")
+    if not isinstance(messages, list):
+        return ""
+    return "".join(f"{m.get('role')}:{m.get('content')}\n" for m in messages if isinstance(m, dict))
 
 
 def chunk_hashes(text: str) -> list[int]:
@@ -138,8 +145,10 @@ class CacheAware:
 
     def _record(self, hashes: list[int], backend: str, n_backends: int):
         """The chosen replica will now cache this whole prompt, so point every chunk
-        at it, marking them recently used, then drop the least recently used."""
-        for h in hashes:
+        at it, marking them recently used, then drop the least recently used.
+        Chunks are marked last to first, so a prompt's later chunks are dropped
+        before its earlier ones: what stays is always a prefix the walk can reach."""
+        for h in reversed(hashes):
             self.table[h] = backend
             self.table.move_to_end(h)
         while len(self.table) > CHUNKS_PER_BACKEND * n_backends:
@@ -156,15 +165,16 @@ class Hybrid(CacheAware):
 
     def choose(self, backends: list[str], body: bytes, in_flight: dict[str, int]) -> str:
         hashes = chunk_hashes(prompt_text(body))
-        idlest = least_busy(backends, in_flight, self._counter)
         backend = self._longest_match(hashes, backends)
         self.last_decision = "prefix_match" if backend else "no_match"
         if backend is None:
-            backend = idlest
+            backend = least_busy(backends, in_flight, self._counter)
         else:
-            load, idle_load = in_flight.get(backend, 0), in_flight.get(idlest, 0)
+            # least_busy is called only when its answer is used, so its tie-break
+            # rotation advances once per placed request, as in CacheAware.
+            load, idle_load = in_flight.get(backend, 0), min(in_flight.get(b, 0) for b in backends)
             if load - idle_load >= MIN_GAP and load >= MIN_RATIO * idle_load:
-                backend = idlest
+                backend = least_busy(backends, in_flight, self._counter)
                 self.last_decision = "overload_diverted"
         # Whichever replica runs the request will cache its prefix, so record that one.
         self._record(hashes, backend, len(backends))
@@ -175,6 +185,19 @@ POLICIES = {"round_robin": RoundRobin, "cache_aware": CacheAware, "hybrid": Hybr
 policy = POLICIES[POLICY]()
 backends: list[str] = []  # "ip:port" of each vLLM replica, in a stable order
 in_flight: dict[str, int] = {}  # requests sent to each backend and not yet finished
+
+
+def track(backend: str, change: int):
+    """Count a request starting (+1) or finishing (-1) on a replica. The gauge is set
+    from the count rather than moved by it, so it can't drift from the real number
+    if its series was removed while the replica still had requests in flight."""
+    in_flight[backend] = in_flight.get(backend, 0) + change
+    IN_FLIGHT.labels(backend).set(in_flight[backend])
+
+
+# Resolver errors that mean the name has no addresses: no pod is ready. Any other
+# error (a timeout, "try again", a system error) says nothing about the pods.
+NO_ADDRESSES = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
 
 
 def replica_addresses(ips: list[str]) -> list[str]:
@@ -191,16 +214,25 @@ async def refresh_backends():
         try:
             infos = await loop.getaddrinfo(BACKEND_HOST, BACKEND_PORTS[0], type=socket.SOCK_STREAM)
             found = replica_addresses(list({info[4][0] for info in infos}))
-        except socket.gaierror:
+        except socket.gaierror as e:
+            if e.errno not in NO_ADDRESSES:
+                log.warning("DNS lookup failed, keeping the current backends: %r", e)
+                await asyncio.sleep(REFRESH_SECONDS)
+                continue
             found = []  # no ready pods: the name doesn't resolve at all
+        except OSError as e:
+            log.warning("DNS lookup failed, keeping the current backends: %r", e)
+            await asyncio.sleep(REFRESH_SECONDS)
+            continue
         if found != backends:
             log.info("backends changed: %s -> %s", backends, found)
             policy.forget(set(backends) - set(found))
             for gone in set(backends) - set(found):
-                try:
-                    IN_FLIGHT.remove(gone)  # a removed replica's series ends
-                except KeyError:
-                    pass  # never received a request
+                if not in_flight.get(gone):
+                    try:
+                        IN_FLIGHT.remove(gone)  # a removed replica's series ends
+                    except KeyError:
+                        pass  # never received a request
             backends = found
             BACKENDS.set(len(found))
         await asyncio.sleep(REFRESH_SECONDS)
@@ -267,14 +299,12 @@ async def proxy(path: str, request: Request):
         headers={"content-type": request.headers.get("content-type", "application/json")},
     )
 
-    in_flight[backend] = in_flight.get(backend, 0) + 1
-    IN_FLIGHT.labels(backend).inc()
+    track(backend, +1)
     sent_at = time.perf_counter()
     try:
         response = await client.send(upstream, stream=True)
     except httpx.HTTPError as e:
-        in_flight[backend] -= 1
-        IN_FLIGHT.labels(backend).dec()
+        track(backend, -1)
         return JSONResponse({"error": f"backend {backend} unreachable: {e}"}, status_code=502)
 
     async def relay():
@@ -289,8 +319,7 @@ async def proxy(path: str, request: Request):
                 yield chunk
         finally:
             await response.aclose()
-            in_flight[backend] -= 1
-            IN_FLIGHT.labels(backend).dec()
+            track(backend, -1)
 
     return StreamingResponse(
         relay(),
