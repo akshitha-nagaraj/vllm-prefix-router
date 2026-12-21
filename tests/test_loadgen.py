@@ -315,3 +315,62 @@ def test_slow_replicas_do_not_slow_down_arrivals(configure, capsys):
     slow_sent = [float(r["sent_at"]) for r in slow_rows]
     assert slow_sent == pytest.approx(fast_sent, abs=0.1)
     assert min(float(r["total"]) for r in slow_rows) >= 0.5
+
+
+# --- failures ---------------------------------------------------------------------
+
+
+def test_send_marks_a_stream_that_breaks_after_it_started_as_failed():
+    async def body():
+        yield f"data: {json.dumps(delta(content='Hel'))}\n\n".encode()
+        raise httpx.RemoteProtocolError("peer closed connection")
+
+    result = send(lambda request: httpx.Response(200, content=body()))
+    assert result["status"] == 0
+
+
+def test_send_reads_a_token_containing_a_line_separator():
+    # vLLM writes non-ASCII characters raw, and U+2028 is a line break to str.splitlines.
+    event = json.dumps(delta(content="a\u2028b"), ensure_ascii=False)
+    raw = f"data: {event}\n\n".encode()
+    result = send(stream([raw, *sse(delta(content="c"))]))
+    assert (result["status"], result["reply"]) == (200, "a\u2028bc")
+
+
+def test_replica_that_restarted_with_the_same_ip_is_left_out():
+    before = {ip: dict.fromkeys(loadgen.COUNTERS, 1000.0) for ip in IPS}
+    after = {IPS[0]: dict.fromkeys(loadgen.COUNTERS, 1100.0), IPS[1]: dict.fromkeys(loadgen.COUNTERS, 50.0)}
+    cache = loadgen.counter_deltas(before, after)
+    assert list(cache["replicas"]) == [IPS[0]]
+    assert cache["total"]["prefix_cache_queries_total"] == 100.0
+
+
+def test_run_still_writes_its_rows_when_a_replica_is_gone_at_the_end(configure, capsys):
+    class GoneAtEnd(FakeCluster):
+        async def handle(self, request):
+            host = f"{request.url.host}:{request.url.port}"
+            if request.url.path == "/metrics" and self.chats and host == IPS[1]:
+                raise httpx.ConnectError("refused", request=request)
+            return await super().handle(request)
+
+    cluster = GoneAtEnd()
+    configure(cluster)
+    metrics, rows = main_output(capsys)
+    assert len(rows) == len(cluster.chats) > 0
+    assert list(metrics["replicas"]) == [IPS[0]]
+
+
+def test_run_still_writes_its_rows_when_every_request_fails(configure, capsys):
+    class AllFail(FakeCluster):
+        async def handle(self, request):
+            if request.url.path == "/v1/chat/completions":
+                self.chats.append([])
+                return httpx.Response(503, json={"error": "no ready backends"})
+            return await super().handle(request)
+
+    cluster = AllFail()
+    configure(cluster)
+    metrics, rows = main_output(capsys)
+    assert len(rows) == len(cluster.chats) > 0
+    assert {r["status"] for r in rows} == {"503"}
+    assert metrics["total"]["hit_rate"] is None
