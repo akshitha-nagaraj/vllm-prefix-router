@@ -43,3 +43,23 @@ def test_a_file_cut_short_keeps_its_complete_readings(tmp_path):
     p = tmp_path / "run.prom.gz"
     record(p, [(100.0, 1), (105.0, 3)], cut_short=True)
     assert backfill.convert([p], io.StringIO()) == (100.0, 105.0)
+
+
+def test_a_file_cut_inside_a_gzip_header_keeps_every_complete_reading(tmp_path):
+    p = tmp_path / "run.prom.gz"
+    record(p, [(100.0, 1), (105.0, 3)])
+    with open(p, "ab") as f:
+        f.write(gzip.compress(READING.format(ts=999, v=9).encode())[:5])
+    assert backfill.convert([p], io.StringIO()) == (100.0, 105.0)
+
+
+def test_backfill_script_shows_why_it_failed(tmp_path):
+    import pathlib
+    import subprocess
+
+    bad = tmp_path / "bad.prom.gz"
+    bad.write_bytes(b"not gzip")
+    script = pathlib.Path(__file__).parent.parent / "monitoring" / "backfill.sh"
+    result = subprocess.run(["bash", str(script), str(bad)], capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "no readings found" in result.stderr
